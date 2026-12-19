@@ -385,7 +385,7 @@ class DownloadStore(
     }
 
     private fun allowedTargets(from: DownloadState): Set<DownloadState> = when (from) {
-        DownloadState.QUEUED -> setOf(DownloadState.DOWNLOADING, DownloadState.PAUSED)
+        DownloadState.QUEUED -> setOf(DownloadState.DOWNLOADING, DownloadState.PAUSED, DownloadState.FAILED)
         DownloadState.DOWNLOADING -> setOf(
             DownloadState.QUEUED,
             DownloadState.PAUSED,

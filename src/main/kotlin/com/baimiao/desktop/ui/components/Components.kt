@@ -60,6 +60,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -651,6 +652,7 @@ fun BaimiaoConfirmDialog(
         modifier = modifier
             .fillMaxSize()
             .zIndex(50f)
+            .testTag("baimiao_confirm_dialog")
             .background(colors.scrim.copy(alpha = 0.44f))
             .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismissRequest)
             .focusRequester(focus)

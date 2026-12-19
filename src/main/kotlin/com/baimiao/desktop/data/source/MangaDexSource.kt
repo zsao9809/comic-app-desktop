@@ -8,6 +8,8 @@ import com.baimiao.desktop.core.model.ComicSource
 import com.baimiao.desktop.core.model.MangaSort
 import com.baimiao.desktop.core.model.SearchFilters
 import com.baimiao.desktop.core.model.SourceCapabilities
+import com.baimiao.desktop.core.model.SourceEndpointKind
+import com.baimiao.desktop.core.model.SourceEndpointProbe
 import com.baimiao.desktop.core.model.SourceException
 import com.baimiao.desktop.core.model.SourceTag
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -177,6 +179,36 @@ class MangaDexSource(
             cachedTags = null
         }
     }
+
+    override fun diagnosticEndpoints(): List<SourceEndpointProbe> = listOf(
+        SourceEndpointProbe(
+            id = "mangadex-manga-list-api",
+            name = "作品列表 API",
+            url = "$baseUrl/manga?limit=1",
+            kind = SourceEndpointKind.API,
+            headers = mapOf("Accept" to "application/json"),
+        ),
+        SourceEndpointProbe(
+            id = "mangadex-tags-api",
+            name = "标签 API",
+            url = "$baseUrl/manga/tag",
+            kind = SourceEndpointKind.API,
+            headers = mapOf("Accept" to "application/json"),
+        ),
+        SourceEndpointProbe(
+            id = "mangadex-uploads",
+            name = "封面 CDN",
+            url = "https://uploads.mangadex.org/",
+            kind = SourceEndpointKind.IMAGE,
+            note = "章节图片由 @Home 接口返回的动态节点提供，需实际阅读时验证",
+        ),
+        SourceEndpointProbe(
+            id = "mangadex-website",
+            name = "MangaDex 网站",
+            url = "https://mangadex.org/",
+            kind = SourceEndpointKind.API,
+        ),
+    )
 
     override fun sortFor(query: String, sort: MangaSort): MangaSort =
         if (sort == MangaSort.RELEVANCE && query.isBlank()) MangaSort.POPULAR else sort

@@ -167,6 +167,7 @@ data class SourceCapabilities(
     val supportsStatusFilter: Boolean = true,
     val supportsStatusWithQuery: Boolean = true,
     val supportsTagFilter: Boolean = true,
+    val supportsTagWithQuery: Boolean = true,
     val supportsMultiTagFilter: Boolean = false,
     val supportsDataSaver: Boolean = false,
     val supportsAuthorSearch: Boolean = true,
@@ -177,13 +178,19 @@ data class SourceCapabilities(
     val sourceNote: String = "",
 )
 
-/** The only source abstraction shipped in release builds. */
+/** Content source boundary. Release builds only register Dongman and MangaDex; preview sources are loaded via SPI in preview builds. */
 interface ComicSource {
     val id: String
     val name: String
     val description: String
     val websiteUrl: String
     val capabilities: SourceCapabilities
+
+    val isOfficial: Boolean get() = id == SOURCE_ID_DONGMAN || id == SOURCE_ID_MANGADEX
+    val isPreviewOnly: Boolean get() = !isOfficial
+    val isAdultContent: Boolean get() = false
+    val supportsNetworkReset: Boolean get() = false
+    val requiresAgeConfirmation: Boolean get() = isAdultContent
 
     suspend fun popular(limit: Int, offset: Int): ComicListPage
     suspend fun latest(limit: Int, offset: Int): ComicListPage
@@ -198,5 +205,21 @@ interface ComicSource {
         else -> sort
     }
 
+    /** Pure metadata used by the source speed-test screen; never performs network I/O itself. */
+    fun diagnosticEndpoints(): List<SourceEndpointProbe> = emptyList()
+
+    /** Resets image-host/domain health caches for preview sources that manage mirrors. */
+    fun resetNetworkState(): Boolean = false
+
     fun clearTransientCache() {}
+
+    companion object {
+        const val SOURCE_ID_DONGMAN = "dongman"
+        const val SOURCE_ID_MANGADEX = "mangadex"
+        const val SOURCE_ID_MANHUASHE = "manhuashe"
+        const val SOURCE_ID_ZAI_MANHUA = "zaimanhua"
+        const val SOURCE_ID_COPYMANGA = "copymanga"
+        const val SOURCE_ID_JMCOMIC = "jmcomic"
+        const val SOURCE_ID_DEMO = "demo"
+    }
 }

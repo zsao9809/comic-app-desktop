@@ -10,6 +10,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 concurrency:
   group: windows-ci-${{ github.ref }}
@@ -17,9 +19,9 @@ concurrency:
 
 jobs:
   verify-and-package:
-    name: Test and package (Windows x64)
+    name: Test and package (Windows x64 — release + preview)
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -33,44 +35,110 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run tests
+      - name: Prepare CI artifacts directory
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force ci-artifacts | Out-Null
+
+      # ---------- Release edition (official sources only) ----------
+      - name: Run release edition tests
         shell: pwsh
         run: ./gradlew --no-daemon --stacktrace test
 
-      - name: Publish test summary
+      - name: Publish release test summary
         if: always()
         continue-on-error: true
         shell: pwsh
         run: |
-          python scripts/test-summary.py | Tee-Object -FilePath build/test-summary.txt
-          if (Test-Path build/test-summary.md) { Get-Content build/test-summary.md | Add-Content -Path $env:GITHUB_STEP_SUMMARY }
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/test-summary.py --label "Release edition" --output ci-artifacts/test-summary-release.md | Tee-Object -FilePath ci-artifacts/test-summary-release.txt
+          $code = $LASTEXITCODE
+          if (Test-Path ci-artifacts/test-summary-release.md) { Get-Content ci-artifacts/test-summary-release.md | Add-Content -Path $env:GITHUB_STEP_SUMMARY }
+          if (Test-Path build/reports/tests/test) { Copy-Item build/reports/tests/test ci-artifacts/test-report-release -Recurse -Force }
+          if ($code -ne 0) { exit $code }
 
       - name: Build release distribution and installers
         shell: pwsh
         run: ./gradlew --no-daemon --stacktrace createReleaseDistributable packageReleaseDistributionForCurrentOS
 
-      - name: Show packaging logs on failure
-        if: failure()
+      - name: Verify release isolation (no preview classes, endpoints or service files)
+        shell: pwsh
+        run: ./scripts/verify-edition-isolation.ps1 -Edition release
+
+      - name: Generate SPDX SBOM
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        uses: anchore/sbom-action@v0
+        with:
+          path: build/compose/binaries/main-release/app
+          format: spdx-json
+          output-file: ci-artifacts/Baimiao-windows-x64-sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Collect release edition artifacts and checksums
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -Edition release -ResetDist -SbomPath ci-artifacts/Baimiao-windows-x64-sbom.spdx.json
+
+      # ---------- Preview edition (explicit preview source set, never in release) ----------
+      - name: Run preview edition tests
+        shell: pwsh
+        run: ./gradlew --no-daemon --stacktrace clean test -Pbaimiao.edition=preview
+
+      - name: Publish preview test summary
+        if: always()
+        continue-on-error: true
         shell: pwsh
         run: |
-          if (Test-Path build/compose/logs) {
-            Get-ChildItem -Path build/compose/logs -Recurse -File | ForEach-Object {
-              Write-Host "===== $($_.FullName) ====="
-              Get-Content -Path $_.FullName -Encoding UTF8
-            }
-          }
-          if (Test-Path build/compose/tmp) {
-            Get-ChildItem -Path build/compose/tmp -Filter 'packageRelease*.args.txt' | ForEach-Object {
-              Write-Host "===== $($_.FullName) ====="
-              Get-Content -Path $_.FullName -Encoding UTF8
-            }
-          }
+          python scripts/test-summary.py --label "Preview edition" --include-preview --output ci-artifacts/test-summary-preview.md | Tee-Object -FilePath ci-artifacts/test-summary-preview.txt
+          $code = $LASTEXITCODE
+          if (Test-Path ci-artifacts/test-summary-preview.md) { Get-Content ci-artifacts/test-summary-preview.md | Add-Content -Path $env:GITHUB_STEP_SUMMARY }
+          if (Test-Path build/reports/tests/test) { Copy-Item build/reports/tests/test ci-artifacts/test-report-preview -Recurse -Force }
+          if ($code -ne 0) { exit $code }
 
-      - name: Collect Windows artifacts and checksums
+      - name: Build preview distribution and installers
         shell: pwsh
-        run: ./scripts/package-windows.ps1
+        run: ./gradlew --no-daemon --stacktrace createReleaseDistributable packageReleaseDistributionForCurrentOS -Pbaimiao.edition=preview
 
+      - name: Verify preview edition includes preview provider and classes
+        shell: pwsh
+        run: ./scripts/verify-edition-isolation.ps1 -Edition preview
+
+      - name: Collect preview edition artifacts; refresh checksums
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -Edition preview
+
+      - name: Verify all checksums match dist assets
+        shell: pwsh
+        run: |
+          $dist = Join-Path (Get-Location) "dist"
+          $bad = 0
+          Get-Content (Join-Path $dist "SHA256SUMS.txt") | ForEach-Object {
+            if ($_ -match '^([0-9a-f]{64})  (.+)$') {
+              $expected = $Matches[1]; $name = $Matches[2].Trim(); $file = Join-Path $dist $name
+              if (-not (Test-Path $file)) { Write-Host "MISSING: $name"; $bad++ }
+              elseif ((Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant() -ne $expected) { Write-Host "MISMATCH: $name"; $bad++ }
+            }
+          }
+          if ($bad -gt 0) { throw "Checksum verification failed for $bad asset(s)" }
+          Write-Host "All dist checksums verified."
+          Get-ChildItem $dist -File | Sort-Object Name | ForEach-Object { Write-Host ("  {0}  {1} bytes" -f $_.Name, $_.Length) }
+
+      # ---------- Supply chain attestations (best effort; optional on private repos) ----------
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        uses: actions/attest@v4
+        with:
+          subject-checksums: dist/SHA256SUMS.txt
+
+      - name: Attest SBOM
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/*
+          sbom-path: ci-artifacts/Baimiao-windows-x64-sbom.spdx.json
+
+      # ---------- Publishing ----------
       - name: Publish release assets for version tags
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
@@ -95,18 +163,38 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: baimiao-desktop-windows-x64
-          path: dist/*
+          path: |
+            dist/*
+            ci-artifacts/test-summary-*.md
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Upload test report (best effort)
+      - name: Upload test reports (best effort)
         if: always()
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: test-report
           path: |
-            build/reports/tests/test
-            build/test-summary.md
+            ci-artifacts/test-report-release
+            ci-artifacts/test-report-preview
+            ci-artifacts/test-summary-*.md
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Show packaging logs on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          if (Test-Path build/compose/logs) {
+            Get-ChildItem -Path build/compose/logs -Recurse -File | ForEach-Object {
+              Write-Host "===== $($_.FullName) ====="
+              Get-Content -Path $_.FullName -Encoding UTF8
+            }
+          }
+          if (Test-Path build/compose/tmp) {
+            Get-ChildItem -Path build/compose/tmp -Filter 'packageRelease*.args.txt' | ForEach-Object {
+              Write-Host "===== $($_.FullName) ====="
+              Get-Content -Path $_.FullName -Encoding UTF8
+            }
+          }

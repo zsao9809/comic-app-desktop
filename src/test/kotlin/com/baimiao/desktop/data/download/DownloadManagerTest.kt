@@ -52,9 +52,9 @@ class DownloadManagerTest {
     @Test(timeout = 30_000L)
     fun downloadsAllPagesPersistsProgressAndDeduplicatesReEnqueue() = runBlocking {
         val pageBytes = listOf(
-            byteArrayOf(1, 2, 3),
-            byteArrayOf(4, 5, 6, 7),
-            byteArrayOf(8, 9),
+            validJpegBytes("page-0"),
+            validPngBytes("page-1"),
+            validWebpBytes("page-2"),
         )
         val pages = listOf(
             ComicPage(0, server.url("/img/page-0.jpg").toString()),
@@ -122,15 +122,17 @@ class DownloadManagerTest {
 
     @Test(timeout = 30_000L)
     fun failureThenRetryResumesWithoutRedownloadingVerifiedPages() = runBlocking {
-        val bytes0 = byteArrayOf(1, 1, 1, 1)
-        val bytes1 = byteArrayOf(2, 2, 2)
+        val bytes0 = validJpegBytes("resume-page-0")
+        val bytes1 = validJpegBytes("resume-page-1")
         val pages = listOf(
             ComicPage(0, server.url("/resume/page-0.jpg").toString()),
             ComicPage(1, server.url("/resume/page-1.jpg").toString()),
         )
         source.pagesHandler = { _, _ -> pages }
         server.enqueue(okResponse(bytes0, "image/jpeg"))
-        server.enqueue(MockResponse().setResponseCode(500).setBody("server error"))
+        repeat(4) {
+            server.enqueue(MockResponse().setResponseCode(500).setBody("server error"))
+        }
 
         env.manager.start()
         val id = env.manager.enqueue(testComic(), testChapter(pageCount = 2))!!
@@ -141,9 +143,19 @@ class DownloadManagerTest {
         assertEquals("内容源暂时不可用，请稍后重试。", failed.error)
         assertEquals(1, failed.completedPages)
         assertEquals(bytes0.size.toLong(), failed.bytesDownloaded)
-        assertEquals(2, server.requestCount)
-        assertEquals("/resume/page-0.jpg", server.takeRequest(1, TimeUnit.SECONDS)?.path)
-        assertEquals("/resume/page-1.jpg", server.takeRequest(1, TimeUnit.SECONDS)?.path)
+        // Page 0 succeeded; page 1 exhausted its 4 attempts (1 initial + 3 retries) on HTTP 500.
+        assertEquals(5, server.requestCount)
+        val requestPaths = (1..5).mapNotNull { server.takeRequest(1, TimeUnit.SECONDS)?.path }
+        assertEquals(
+            listOf(
+                "/resume/page-0.jpg",
+                "/resume/page-1.jpg",
+                "/resume/page-1.jpg",
+                "/resume/page-1.jpg",
+                "/resume/page-1.jpg",
+            ),
+            requestPaths,
+        )
 
         val storedPages = env.store.getTaskPages(id)
         assertEquals(PageState.DONE, storedPages[0].state)
@@ -170,7 +182,7 @@ class DownloadManagerTest {
         assertEquals(2, done.completedPages)
         assertEquals((bytes0.size + bytes1.size).toLong(), done.bytesDownloaded)
         assertNull(done.error)
-        assertEquals(3, server.requestCount)
+        assertEquals(6, server.requestCount)
         assertEquals("/resume/page-1.jpg", server.takeRequest(1, TimeUnit.SECONDS)?.path)
         assertNull(server.takeRequest(150, TimeUnit.MILLISECONDS))
         assertArrayEquals(bytes0, Files.readAllBytes(page0File))
@@ -196,7 +208,7 @@ class DownloadManagerTest {
         assertEquals("没有找到这本作品。", failed.error)
         assertTrue(env.store.getTaskPages(id).isEmpty())
 
-        val pageBytes = byteArrayOf(5, 6, 7)
+        val pageBytes = validJpegBytes("empty-retry-0")
         server.enqueue(okResponse(pageBytes, "image/jpeg"))
         source.pagesHandler = { _, _ -> listOf(ComicPage(0, server.url("/empty-retry/0.jpg").toString())) }
         env.manager.retry(id)
@@ -213,8 +225,8 @@ class DownloadManagerTest {
 
     @Test(timeout = 30_000L)
     fun pauseDuringBodyDownloadKeepsPausedCleansPartAndResumeCompletes() = runBlocking {
-        val bytes0 = byteArrayOf(10, 11, 12, 13)
-        val bytes1 = byteArrayOf(20, 21, 22)
+        val bytes0 = validJpegBytes("pause-page-0")
+        val bytes1 = validJpegBytes("pause-page-1")
         val pages = listOf(
             ComicPage(0, server.url("/pause/page-0.jpg").toString()),
             ComicPage(1, server.url("/pause/page-1.jpg").toString()),
@@ -277,9 +289,9 @@ class DownloadManagerTest {
     fun startRecoversInterruptedTaskAndDownloadsOnlyMissingPages() = runBlocking {
         val comic = testComic()
         val chapter = testChapter(pageCount = 3)
-        val existingPage0 = byteArrayOf(1, 3, 5, 7)
-        val newPage1 = byteArrayOf(2, 4)
-        val newPage2 = byteArrayOf(6, 8, 9)
+        val existingPage0 = validJpegBytes("existing-page-0")
+        val newPage1 = validJpegBytes("recovered-page-1")
+        val newPage2 = validJpegBytes("recovered-page-2")
         val pages = listOf(
             ComicPage(0, server.url("/recover/0.jpg").toString()),
             ComicPage(1, server.url("/recover/1.jpg").toString()),
@@ -346,7 +358,7 @@ class DownloadManagerTest {
 
         val page0File = env.paths.downloadsDir.resolve("offline").resolve("page_0000.jpg").toAbsolutePath()
         Files.createDirectories(page0File.parent)
-        val bytes0 = byteArrayOf(7, 7, 7)
+        val bytes0 = validJpegBytes("offline-page-0")
         Files.write(page0File, bytes0)
         env.store.markPageDone(id, 0, page0File.toString(), bytes0.size.toLong())
         // Page 1 is DONE in DB but its file is missing; page 2 is still PENDING.

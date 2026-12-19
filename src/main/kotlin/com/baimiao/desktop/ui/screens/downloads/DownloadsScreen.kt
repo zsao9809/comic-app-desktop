@@ -85,6 +85,8 @@ private object DownloadsStrings {
     const val untitled = "未命名作品"
     const val untitledChapter = "无标题章节"
     const val tip = "离线时已下载章节仍可阅读；暂停或未完成的下载会在关闭应用后保存，下次启动继续。"
+    const val networkBlockedTitle = "当前网络按流量计费，已暂停领取新下载任务"
+    const val networkBlockedDetail = "已开启“仅 Wi-Fi / 非计费网络下载”。请连接 Wi-Fi 或有线网络，或在设置中关闭该开关后继续；进行中的任务不受影响。"
     const val queuedPreparing = "正在准备页面清单…"
     const val preparingPrefix = "正在获取页面清单…"
     const val downloadFailed = "下载失败"
@@ -200,6 +202,7 @@ fun DownloadsScreen(
     val colors = BaimiaoTheme.colors
     val scope = rememberCoroutineScope()
     val tasks by container.downloadManager.tasks.collectAsState()
+    val networkBlocked by container.downloadManager.networkBlocked.collectAsState()
     val settings by container.settingsStore.state.collectAsState()
     val latestOnMessage = rememberUpdatedState(onMessage)
 
@@ -318,6 +321,14 @@ fun DownloadsScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 14.dp, bottom = 32.dp),
                         ) {
+                            if (settings.wifiOnlyDownloads && networkBlocked) {
+                                item(key = "downloads-network-blocked") {
+                                    InlineNotice(
+                                        message = "${DownloadsStrings.networkBlockedTitle}。${DownloadsStrings.networkBlockedDetail}",
+                                        modifier = Modifier.padding(bottom = 4.dp),
+                                    )
+                                }
+                            }
                             item(key = "downloads-tip") {
                                 InlineNotice(
                                     message = DownloadsStrings.tip,

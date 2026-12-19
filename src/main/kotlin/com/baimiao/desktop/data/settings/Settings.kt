@@ -1,5 +1,6 @@
 package com.baimiao.desktop.data.settings
 
+import com.baimiao.desktop.core.AppInfo
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.nio.charset.StandardCharsets
@@ -43,6 +44,10 @@ enum class ImageFit(val label: String) {
     ORIGINAL("原始尺寸"),
 }
 
+/** Matches Android: -1 = follow system, otherwise 0..1 custom brightness. */
+fun normalizeReaderBrightness(value: Float): Float =
+    if (value.isNaN() || value < 0f) -1f else value.coerceIn(0f, 1f)
+
 @Serializable
 data class ReaderSettings(
     val mode: ReaderMode = ReaderMode.VERTICAL,
@@ -54,10 +59,12 @@ data class ReaderSettings(
     val dataSaver: Boolean = false,
     val showPageNumber: Boolean = true,
     val preloadPages: Int = 2,
+    val brightness: Float = -1f,
 ) {
     fun normalized(): ReaderSettings = copy(
         pageGapDp = pageGapDp.coerceIn(0, 24),
         preloadPages = preloadPages.coerceIn(0, 4),
+        brightness = normalizeReaderBrightness(brightness),
     )
 }
 
@@ -78,20 +85,48 @@ data class AppSettings(
     val downloadConcurrency: Int = 2,
     val window: WindowSettings = WindowSettings(),
     val compactCovers: Boolean = false,
+    val onboardingComplete: Boolean = false,
+    val wifiOnlyDownloads: Boolean = true,
+    val chapterPageSize: Int = 7,
+    val confirmedAdultSourceIds: Set<String> = emptySet(),
+    val lastUpdateCheck: Long = 0L,
 ) {
-    fun normalized(): AppSettings = copy(
-        reader = reader.normalized(),
-        downloadConcurrency = downloadConcurrency.coerceIn(1, 4),
-        defaultSource = defaultSource.takeIf { it == "dongman" || it == "mangadex" } ?: "dongman",
-        window = window.copy(
-            widthDp = window.widthDp.coerceIn(MIN_WINDOW_WIDTH, 6000),
-            heightDp = window.heightDp.coerceIn(MIN_WINDOW_HEIGHT, 4000),
-        ),
-    )
+    fun normalized(): AppSettings {
+        val confirmed = confirmedAdultSourceIds.filterTo(linkedSetOf()) { AppInfo.isPreview && it in PREVIEW_SOURCE_IDS }
+        val normalizedSource = normalizeDefaultSource(defaultSource).let { source ->
+            // The adult preview source may only stay selected after explicit age confirmation.
+            if (source == "jmcomic" && source !in confirmed) "dongman" else source
+        }
+        return copy(
+            reader = reader.normalized(),
+            downloadConcurrency = downloadConcurrency.coerceIn(1, 4),
+            defaultSource = normalizedSource,
+            window = window.copy(
+                widthDp = window.widthDp.coerceIn(MIN_WINDOW_WIDTH, 6000),
+                heightDp = window.heightDp.coerceIn(MIN_WINDOW_HEIGHT, 4000),
+            ),
+            chapterPageSize = chapterPageSize.coerceIn(MIN_CHAPTER_PAGE_SIZE, MAX_CHAPTER_PAGE_SIZE),
+            confirmedAdultSourceIds = confirmed,
+            lastUpdateCheck = lastUpdateCheck.coerceAtLeast(0L),
+        )
+    }
 
     companion object {
         const val MIN_WINDOW_WIDTH = 960
         const val MIN_WINDOW_HEIGHT = 640
+        const val MIN_CHAPTER_PAGE_SIZE = 5
+        const val MAX_CHAPTER_PAGE_SIZE = 20
+        const val RELEASE_SOURCE_IDS = "dongman"
+        val OFFICIAL_SOURCE_IDS: Set<String> = linkedSetOf("dongman", "mangadex")
+        val PREVIEW_SOURCE_IDS: Set<String> = linkedSetOf("manhuashe", "zaimanhua", "copymanga", "jmcomic", "demo")
+
+        fun allowedSourceIds(previewEdition: Boolean = AppInfo.isPreview): Set<String> = buildSet {
+            addAll(OFFICIAL_SOURCE_IDS)
+            if (previewEdition) addAll(PREVIEW_SOURCE_IDS)
+        }
+
+        fun normalizeDefaultSource(value: String, previewEdition: Boolean = AppInfo.isPreview): String =
+            value.trim().takeIf { it in allowedSourceIds(previewEdition) } ?: "dongman"
     }
 }
 

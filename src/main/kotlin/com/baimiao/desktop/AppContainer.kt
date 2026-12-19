@@ -41,16 +41,25 @@ class AppContainer private constructor(
         .callTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
         .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
         .build()
-    val sources = SourceRegistry(httpClient)
-    val imageLoader: ImageLoader = buildImageLoader(paths)
+    val previewProvider: com.baimiao.desktop.data.source.PreviewSourceProvider? =
+        com.baimiao.desktop.data.source.PreviewSourceProviderLoader.load()
+    private val previewDependencies = com.baimiao.desktop.data.source.PreviewSourceDependencies(
+        httpClient = httpClient,
+        downloadHttpClient = downloadHttpClient,
+        paths = paths,
+        scope = scope,
+    )
+    val sources = SourceRegistry(httpClient, previewProvider, previewDependencies)
+    val imageLoader: ImageLoader = buildImageLoader(paths, previewProvider, previewDependencies)
     val downloadStore = DownloadStore(paths.downloadsDatabaseFile)
     val downloadManager = DownloadManager(
         scope = scope,
         store = downloadStore,
-        sources = sources.official.associateBy { it.id },
+        sources = sources.all.associateBy { it.id },
         settingsStore = settingsStore,
         paths = paths,
         httpClient = downloadHttpClient,
+        extraImageHeaders = { url -> previewProvider?.imageRequestHeaders(url).orEmpty() },
     )
     val progressCoordinator = ProgressCoordinator(
         scope = scope,
@@ -120,9 +129,13 @@ class AppContainer private constructor(
             return container
         }
 
-        private fun buildImageLoader(paths: AppPaths): ImageLoader {
+        private fun buildImageLoader(
+            paths: AppPaths,
+            previewProvider: com.baimiao.desktop.data.source.PreviewSourceProvider?,
+            previewDependencies: com.baimiao.desktop.data.source.PreviewSourceDependencies,
+        ): ImageLoader {
             val context = PlatformContext.INSTANCE
-            return ImageLoader.Builder(context)
+            val builder = ImageLoader.Builder(context)
                 .memoryCache {
                     MemoryCache.Builder()
                         .maxSizePercent(context, 0.20)
@@ -134,7 +147,10 @@ class AppContainer private constructor(
                         .maxSizeBytes(256L * 1024L * 1024L)
                         .build()
                 }
-                .build()
+            if (previewProvider != null) {
+                previewProvider.configureImageLoader(builder, previewDependencies)
+            }
+            return builder.build()
         }
     }
 }

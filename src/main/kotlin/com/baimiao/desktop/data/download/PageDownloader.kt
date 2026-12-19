@@ -34,6 +34,12 @@ data class DownloadedPage(
     val bytes: Long,
 )
 
+/** Non-retryable download failure whose [userMessage] is safe to show to the user as-is. */
+class FatalDownloadException(
+    val userMessage: String,
+    cause: Throwable? = null,
+) : Exception(userMessage, cause)
+
 /**
  * Strategy used to fetch a single page image into [directory].
  *
@@ -61,6 +67,7 @@ class OkHttpPageDownloader(
     @Suppress("UNUSED_PARAMETER") paths: AppPaths,
     @Suppress("UNUSED_PARAMETER") clock: () -> Long = System::currentTimeMillis,
     private val maxBytes: Long = MAX_PAGE_BYTES,
+    private val extraHeaders: (String) -> Map<String, String> = { emptyMap() },
 ) : PageDownloader {
 
     override suspend fun download(imageUrl: String, directory: Path, baseName: String): DownloadedPage {
@@ -69,11 +76,14 @@ class OkHttpPageDownloader(
         Files.createDirectories(directory)
         val partFile = directory.resolve("$baseName.part")
         deleteFileQuietly(partFile)
-        val request = Request.Builder()
+        val requestBuilder = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
             .header("Accept", ACCEPT_HEADER)
-            .build()
+        for ((name, value) in extraHeaders(imageUrl)) {
+            requestBuilder.header(name, value)
+        }
+        val request = requestBuilder.build()
         val call = httpClient.newCall(request)
         return coroutineScope {
             // Cancels the in-flight OkHttp call immediately when this coroutine is cancelled,
@@ -99,9 +109,10 @@ class OkHttpPageDownloader(
                     if (declaredLength > maxBytes) {
                         throw IOException("Page exceeds maximum size of $maxBytes bytes")
                     }
-                    val extension = resolvePageExtension(url, resp.header("Content-Type"))
-                    val finalFile = directory.resolve("$baseName.$extension")
                     val written = writeBodyToPart(body, partFile)
+                    val format = sniffFile(partFile)
+                        ?: throw FatalDownloadException("这一页不是有效的图片数据")
+                    val finalFile = directory.resolve("$baseName.${extension(format)}")
                     moveFileAtomically(partFile, finalFile)
                     DownloadedPage(finalFile, written)
                 }
@@ -159,9 +170,6 @@ class OkHttpPageDownloader(
                 }
             }
             output.flush()
-        }
-        if (written <= 0L) {
-            throw IOException("Empty page body")
         }
         written
     }

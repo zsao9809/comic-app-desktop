@@ -99,7 +99,8 @@ internal fun DiscoverFilterSheet(
     }
     val showSortSection = caps.supportsSort && sortOptions.isNotEmpty()
     val showStatusSection = caps.supportsStatusFilter
-    val showTagSection = caps.supportsTagFilter
+    val tagsAllowedWithQuery = queryBlank || caps.supportsTagWithQuery
+    val showTagSection = caps.supportsTagFilter && tagsAllowedWithQuery
     val hasAnySection = showSortSection || showStatusSection || showTagSection
     val statusEnabled = caps.supportsStatusFilter && (queryBlank || caps.supportsStatusWithQuery)
 
@@ -119,7 +120,7 @@ internal fun DiscoverFilterSheet(
     var tagsTick by remember(source.id) { mutableStateOf(0) }
 
     LaunchedEffect(source.id, tagsTick) {
-        if (!caps.supportsTagFilter) return@LaunchedEffect
+        if (!caps.supportsTagFilter || !tagsAllowedWithQuery) return@LaunchedEffect
         if (tagsLoaded && tagsTick == 0) return@LaunchedEffect
         tagsLoading = true
         tagsError = null
@@ -157,7 +158,7 @@ internal fun DiscoverFilterSheet(
 
     fun buildDraftFilters(): SearchFilters = SearchFilters(
         query = "",
-        tagIds = if (caps.supportsTagFilter) draftTagIds else emptySet(),
+        tagIds = if (caps.supportsTagFilter && tagsAllowedWithQuery) draftTagIds else emptySet(),
         statuses = if (statusEnabled) draftStatuses else emptySet(),
         sort = selectedSort ?: defaultSort,
     )

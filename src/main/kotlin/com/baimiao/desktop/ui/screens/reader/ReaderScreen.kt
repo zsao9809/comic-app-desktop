@@ -16,7 +16,11 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -46,6 +50,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
@@ -88,6 +93,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -103,11 +109,14 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -149,6 +158,7 @@ import com.baimiao.desktop.core.reader.restoreVerticalPosition
 import com.baimiao.desktop.core.reader.settledPageIndex
 import com.baimiao.desktop.core.reader.shouldClearActiveSeekTarget
 import com.baimiao.desktop.core.reader.shouldPreloadNextVertical
+import com.baimiao.desktop.core.reader.shouldPreloadPreviousVertical
 import com.baimiao.desktop.core.reader.stateDescription
 import com.baimiao.desktop.core.reader.value as seekBarValue
 import com.baimiao.desktop.data.db.ChapterProgress
@@ -165,7 +175,24 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
+
+private const val READER_SWIPE_TURN_THRESHOLD_DP = 64
+private const val READER_SCROLL_TURN_COOLDOWN_MS = 180L
+
+private class ReaderScrollTurnState {
+    var accumulated = 0f
+    var turn: PageTurn = PageTurn.NONE
+    var lastTurnAtMs = 0L
+    var hasTurned = false
+
+    fun reset() {
+        accumulated = 0f
+        turn = PageTurn.NONE
+    }
+}
 
 private enum class ReaderPanel { CATALOG, SETTINGS }
 
@@ -188,6 +215,8 @@ private object ReaderStrings {
     const val nextPage = "下一页"
     const val settingsNote = "修改会立即生效，也会成为下次阅读的默认设置。"
     const val catalogEmpty = "暂无可读章节。"
+    const val catalogSearchHint = "搜索章节标题或话数"
+    const val catalogNoMatch = "没有匹配的章节"
 }
 
 @Composable
@@ -200,6 +229,7 @@ fun ReaderScreen(
     onBack: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onMessage: (String) -> Unit,
+    isWindowVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val settings by container.settingsStore.state.collectAsState()
@@ -224,9 +254,10 @@ fun ReaderScreen(
     DisposableEffect(Unit) {
         onDispose { container.keepAwake.release() }
     }
-    DisposableEffect(readerSettings.keepAwake) {
-        if (readerSettings.keepAwake) container.keepAwake.acquire()
-        onDispose { if (readerSettings.keepAwake) container.keepAwake.release() }
+    DisposableEffect(readerSettings.keepAwake, isWindowVisible) {
+        val held = readerSettings.keepAwake && isWindowVisible
+        if (held) container.keepAwake.acquire()
+        onDispose { if (held) container.keepAwake.release() }
     }
 
     val chapter = controller.activeChapter
@@ -363,6 +394,11 @@ private fun ReaderContent(
         }
     }
     val listState = remember(controller.windowVersion) { LazyListState(0, 0) }
+    // The vertical observers below stay alive across section updates and resolve indices against
+    // the latest entries; prepending a previous chapter shifts indices while the LazyColumn keeps
+    // the visible key anchored, so a stale entries capture would report the wrong page.
+    val latestEntries by rememberUpdatedState(entries)
+    val scrollTurnState = remember { ReaderScrollTurnState() }
 
     val readerFocus = remember { FocusRequester() }
     val panelFocus = remember { FocusRequester() }
@@ -597,11 +633,11 @@ private fun ReaderContent(
     }
 
     // Vertical position reporting uses the current entry at the visible index (never a stale index).
-    LaunchedEffect(listState, entries, verticalReportingEnabled, mode) {
+    LaunchedEffect(listState, verticalReportingEnabled, mode) {
         if (mode != ReaderMode.VERTICAL || !verticalReportingEnabled) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
             .collect { (index, offset) ->
-                val entry = entries.getOrNull(index)
+                val entry = latestEntries.getOrNull(index)
                 if (entry is PageEntry) {
                     val active = activeSeekTarget
                     if (active != null && seekJob == null && (entry.chapterId != active.chapterId || entry.pageIndex != active.pageIndex)) {
@@ -632,16 +668,46 @@ private fun ReaderContent(
                     lastVisible >= 0 &&
                     !controller.nextLoading &&
                     controller.nextError == null &&
-                    shouldPreloadNextVertical(entries, lastVisible, threshold = 2)
+                    shouldPreloadNextVertical(latestEntries, lastVisible, threshold = 2)
                 ) {
                     controller.preloadNextVertical()
                 }
             }
     }
 
-    // Horizontal prefetch of the next chapter near the end of the current chapter.
+    // Trigger previous-chapter manifest load when the vertical list reaches the start of the
+    // first loaded chapter. Prepending keeps existing keys, so the LazyColumn stays on the
+    // current page instead of jumping back to the newly inserted chapter.
+    LaunchedEffect(
+        listState,
+        entries,
+        verticalReportingEnabled,
+        mode,
+        controller.previousLoading,
+        controller.previousError,
+        controller.activeChapter?.id,
+    ) {
+        if (mode != ReaderMode.VERTICAL || !verticalReportingEnabled) return@LaunchedEffect
+        snapshotFlow { listState.firstVisibleItemIndex }
+            .distinctUntilChanged()
+            .collect { firstVisible ->
+                if (
+                    firstVisible >= 0 &&
+                    !controller.previousLoading &&
+                    controller.previousError == null &&
+                    shouldPreloadPreviousVertical(latestEntries, firstVisible, threshold = 1)
+                ) {
+                    controller.preloadPreviousVertical()
+                }
+            }
+    }
+
+    // Horizontal prefetch of the next/previous chapter manifests near the chapter boundaries.
     LaunchedEffect(mode, chapter.id, controller.currentPage, totalPages, readerSettings.preloadPages) {
-        if (mode == ReaderMode.PAGED) controller.prefetchNextHorizontal()
+        if (mode == ReaderMode.PAGED) {
+            controller.prefetchNextHorizontal()
+            controller.prefetchPreviousHorizontal()
+        }
     }
 
     // Chrome auto-hide after 3.2s; suppressed while dragging the scrubber, loading, or panels are open.
@@ -735,6 +801,95 @@ private fun ReaderContent(
         Modifier
     }
 
+    // Unzoomed paged mode: a horizontal single-finger / mouse drag past 64dp turns one page.
+    // detectHorizontalDragGestures only starts consuming after touch slop, so plain clicks and
+    // small movements still reach the tap/double-tap detector untouched.
+    val swipeModifier = if (mode == ReaderMode.PAGED && !isZoomed) {
+        Modifier.pointerInput(mode, isZoomed, direction, chapter.id, containerSize) {
+            val threshold = READER_SWIPE_TURN_THRESHOLD_DP.dp.toPx()
+            var accumulated = 0f
+            var triggered = false
+            detectHorizontalDragGestures(
+                onDragStart = {
+                    accumulated = 0f
+                    triggered = false
+                    cancelZoomAnimation()
+                },
+                onDragEnd = {
+                    accumulated = 0f
+                    triggered = false
+                },
+                onDragCancel = {
+                    accumulated = 0f
+                    triggered = false
+                },
+                onHorizontalDrag = { change, dragAmount ->
+                    change.consume()
+                    if (!triggered) {
+                        accumulated += dragAmount
+                        if (abs(accumulated) >= threshold) {
+                            triggered = true
+                            val turn = swipePageTurn(accumulated, direction)
+                            accumulated = 0f
+                            when (turn) {
+                                PageTurn.NEXT -> nextPageFromUi()
+                                PageTurn.PREVIOUS -> prevPageFromUi()
+                                PageTurn.NONE -> Unit
+                            }
+                        }
+                    }
+                },
+            )
+        }
+    } else {
+        Modifier
+    }
+
+    // Multi-pointer pinch zoom + pan (touchscreen / multi-pointer touchpad). It observes the
+    // Initial pass so consuming multi-pointer changes happens before the LazyColumn, tap and
+    // swipe handlers see them; single-pointer events pass through untouched.
+    val pinchModifier = Modifier.pointerInput(mode, chapter.id) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val changes = event.changes
+                if (changes.any { it.pressed && !it.previousPressed }) {
+                    cancelZoomAnimation()
+                }
+                val pressedCount = changes.count { it.pressed }
+                if (pressedCount > 1) {
+                    val zoomChange = event.calculateZoom()
+                    val pan = event.calculatePan()
+                    val centroid = event.calculateCentroid()
+                    val width = containerSize.width.toFloat()
+                    val height = containerSize.height.toFloat()
+                    if (width > 0f && height > 0f) {
+                        val current = zoom
+                        val target = pinchZoomTarget(
+                            currentScale = current.scale,
+                            currentOffsetX = current.offsetX,
+                            currentOffsetY = current.offsetY,
+                            zoomChange = zoomChange,
+                            panX = pan.x,
+                            panY = pan.y,
+                            centroidX = if (centroid.x.isFinite()) centroid.x else width / 2f,
+                            centroidY = if (centroid.y.isFinite()) centroid.y else height / 2f,
+                            width = width,
+                            height = height,
+                        )
+                        if (target != current) {
+                            zoom = target
+                        }
+                    }
+                    touch()
+                    changes.forEach { change ->
+                        if (change.pressed || change.positionChanged()) change.consume()
+                    }
+                }
+            }
+        }
+    }
+
     // Seek bar derived values.
     val settled = settledPageIndex(controller.currentPage, totalPages, atEndPage)
     val preview = previewPageIndex(draft, chapter.id, controller.currentPage, totalPages, atEndPage, activeSeekTarget)
@@ -751,6 +906,7 @@ private fun ReaderContent(
     val errorBannerText = when {
         controller.chapterError != null -> "章节切换失败，当前进度已保留：${controller.chapterError}"
         controller.nextError != null -> "下一话加载失败，当前进度已保留：${controller.nextError}"
+        controller.previousError != null -> "上一话加载失败，当前进度已保留：${controller.previousError}"
         else -> null
     }
 
@@ -881,12 +1037,13 @@ private fun ReaderContent(
                 }
             },
     ) {
-        // Page viewport with zoom, pan, tap zones and Ctrl+wheel zoom.
+        // Page viewport with zoom, pan, tap zones, pinch/swipe and Ctrl+wheel zoom.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .onSizeChanged { containerSize = it }
                 .then(dragModifier)
+                .then(swipeModifier)
                 .pointerInput(mode, direction, chapter.id, isZoomed, panel, containerSize) {
                     detectTapGestures(
                         onPress = { cancelZoomAnimation() },
@@ -894,6 +1051,7 @@ private fun ReaderContent(
                         onTap = { position -> tapHandler(position) },
                     )
                 }
+                .then(pinchModifier)
                 .onPointerEvent(PointerEventType.Scroll, pass = PointerEventPass.Initial) { event ->
                     val change = event.changes.firstOrNull() ?: return@onPointerEvent
                     if (event.keyboardModifiers.isCtrlPressed) {
@@ -915,7 +1073,48 @@ private fun ReaderContent(
                             )
                             zoom = target.asTransform()
                         }
-                    } else if (mode == ReaderMode.VERTICAL && (activeSeekTarget != null || seekJob != null)) {
+                        return@onPointerEvent
+                    }
+                    if (mode == ReaderMode.PAGED && !isZoomed) {
+                        if (panel != null) return@onPointerEvent
+                        val deltaX = change.scrollDelta.x
+                        val deltaY = change.scrollDelta.y
+                        val useX = deltaX.isFinite() && abs(deltaX) >= READER_SCROLL_TURN_EPSILON
+                        val useY = !useX && deltaY.isFinite() && abs(deltaY) >= READER_SCROLL_TURN_EPSILON
+                        if (!useX && !useY) return@onPointerEvent
+                        change.consume()
+                        val turn = horizontalScrollPageTurn(
+                            deltaX = if (useX) deltaX else 0f,
+                            deltaY = if (useY) deltaY else 0f,
+                            direction = direction,
+                        )
+                        if (turn == PageTurn.NONE) return@onPointerEvent
+                        val magnitude = if (useX) abs(deltaX) else abs(deltaY)
+                        val now = System.nanoTime() / 1_000_000L
+                        if (
+                            scrollTurnState.hasTurned &&
+                            now - scrollTurnState.lastTurnAtMs < READER_SCROLL_TURN_COOLDOWN_MS
+                        ) {
+                            return@onPointerEvent
+                        }
+                        if (scrollTurnState.turn != PageTurn.NONE && scrollTurnState.turn != turn) {
+                            scrollTurnState.accumulated = 0f
+                        }
+                        scrollTurnState.turn = turn
+                        scrollTurnState.accumulated += magnitude
+                        if (scrollTurnState.accumulated >= 1.0f) {
+                            scrollTurnState.reset()
+                            scrollTurnState.lastTurnAtMs = now
+                            scrollTurnState.hasTurned = true
+                            when (turn) {
+                                PageTurn.NEXT -> nextPageFromUi()
+                                PageTurn.PREVIOUS -> prevPageFromUi()
+                                PageTurn.NONE -> Unit
+                            }
+                        }
+                        return@onPointerEvent
+                    }
+                    if (mode == ReaderMode.VERTICAL && (activeSeekTarget != null || seekJob != null)) {
                         clearSeekForExternalScroll()
                     }
                 },
@@ -970,6 +1169,19 @@ private fun ReaderContent(
                     }
                 }
             }
+        }
+
+        // Brightness dim overlay: covers only the page area (above the zoomed page content,
+        // below chrome/error/panels), never intercepts pointer input, and never touches the app
+        // theme. brightness < 0 means follow system and draws nothing.
+        val dimAlpha = readerBrightnessDimAlpha(readerSettings.brightness)
+        if (dimAlpha > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(1f)
+                    .background(Color.Black.copy(alpha = dimAlpha)),
+            )
         }
 
         // Top chrome
@@ -1069,7 +1281,7 @@ private fun ReaderContent(
             )
         }
 
-        // Inline error banner for chapter switching / next-chapter preload failures.
+        // Inline error banner for chapter switching / next- or previous-chapter preload failures.
         if (errorBannerText != null) {
             Box(
                 modifier = Modifier
@@ -1095,7 +1307,11 @@ private fun ReaderContent(
                         text = ReaderStrings.retryShort,
                         onClick = {
                             touch()
-                            if (controller.chapterError != null) controller.retryChapter() else controller.preloadNextVertical()
+                            when {
+                                controller.chapterError != null -> controller.retryChapter()
+                                controller.nextError != null -> controller.preloadNextVertical()
+                                controller.previousError != null -> controller.retryPrevious()
+                            }
                         },
                         palette = palette,
                         accent = true,
@@ -1104,7 +1320,11 @@ private fun ReaderContent(
                         text = ReaderStrings.close,
                         onClick = {
                             touch()
-                            if (controller.chapterError != null) controller.dismissChapterError() else controller.dismissNextError()
+                            when {
+                                controller.chapterError != null -> controller.dismissChapterError()
+                                controller.nextError != null -> controller.dismissNextError()
+                                controller.previousError != null -> controller.dismissPreviousError()
+                            }
                         },
                         palette = palette,
                     )
@@ -1157,6 +1377,7 @@ private fun ReaderContent(
                 },
                 onUpdateSettings = { transform ->
                     container.settingsStore.update(transform)
+                    touch()
                 },
             )
         }
@@ -1610,6 +1831,99 @@ private fun ReaderSeekBar(
 }
 
 @Composable
+private fun ReaderBrightnessSlider(
+    brightness: Float,
+    palette: ReaderPalette,
+    onBrightnessChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var trackWidth by remember { mutableStateOf(0f) }
+    val changeHandler by rememberUpdatedState(onBrightnessChange)
+    val focusRequester = remember { FocusRequester() }
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val value = readerBrightnessSliderValue(brightness)
+    val stateLabel = "${readerBrightnessPercent(brightness)}%"
+    val shape = RoundedCornerShape(4.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .clip(shape)
+            .border(if (focused) 2.dp else 0.dp, if (focused) palette.accent else Color.Transparent, shape)
+            .focusRequester(focusRequester)
+            .focusable(interactionSource = interaction)
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val current = readerBrightnessSliderValue(brightness)
+                val next = when (event.key) {
+                    Key.DirectionLeft, Key.DirectionDown -> (current - 0.05f).coerceIn(0f, 1f)
+                    Key.DirectionRight, Key.DirectionUp -> (current + 0.05f).coerceIn(0f, 1f)
+                    Key.MoveHome -> 0f
+                    Key.MoveEnd -> 1f
+                    else -> return@onPreviewKeyEvent false
+                }
+                changeHandler(next)
+                true
+            }
+            .semantics {
+                contentDescription = "屏幕亮度"
+                stateDescription = stateLabel
+                progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f)
+            }
+            .onSizeChanged { trackWidth = it.width.toFloat() }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    runCatching { focusRequester.requestFocus() }
+                    if (trackWidth <= 0f) return@awaitEachGesture
+                    down.consume()
+                    fun valueAt(x: Float): Float = (x / trackWidth).coerceIn(0f, 1f)
+                    changeHandler(valueAt(down.position.x))
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            changeHandler(valueAt(change.position.x))
+                            change.consume()
+                            break
+                        }
+                        change.consume()
+                        changeHandler(valueAt(change.position.x))
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Canvas(Modifier.fillMaxWidth().height(34.dp)) {
+            val cy = size.height / 2f
+            val trackHeight = 4.dp.toPx()
+            val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+            drawRoundRect(
+                color = palette.ink.copy(alpha = 0.22f),
+                topLeft = Offset(0f, cy - trackHeight / 2f),
+                size = Size(size.width, trackHeight),
+                cornerRadius = radius,
+            )
+            val x = (size.width * value).coerceIn(0f, size.width)
+            if (x > 0f) {
+                drawRoundRect(
+                    color = palette.accent,
+                    topLeft = Offset(0f, cy - trackHeight / 2f),
+                    size = Size(x.coerceAtLeast(trackHeight), trackHeight),
+                    cornerRadius = radius,
+                )
+            }
+            drawCircle(
+                color = palette.accent,
+                radius = 6.dp.toPx(),
+                center = Offset(x.coerceIn(6.dp.toPx(), (size.width - 6.dp.toPx()).coerceAtLeast(0f)), cy),
+            )
+        }
+    }
+}
+
+@Composable
 private fun ReaderChromeButton(
     icon: ImageVector,
     description: String,
@@ -1756,73 +2070,134 @@ private fun ReaderPanelOverlay(
             }
             Box(Modifier.fillMaxWidth().height(0.6.dp).background(palette.ink.copy(alpha = 0.14f)))
             if (panel == ReaderPanel.CATALOG) {
+                var catalogQuery by remember { mutableStateOf("") }
                 val activeIndex = controller.currentChapterIndex.coerceAtLeast(0)
-                val catalogState = remember(controller.chapters, activeChapter?.id) {
-                    LazyListState((activeIndex - 2).coerceAtLeast(0), 0)
+                val filteredChapters = remember(controller.chapters, catalogQuery) {
+                    filterReaderChapters(controller.chapters, catalogQuery)
+                }
+                val catalogState = remember(controller.chapters, activeChapter?.id, catalogQuery) {
+                    val initial = if (catalogQuery.isBlank()) (activeIndex - 2).coerceAtLeast(0) else 0
+                    LazyListState(initial, 0)
                 }
                 if (controller.chapters.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text(ReaderStrings.catalogEmpty, style = BaimiaoType.bodyMedium, color = palette.ink.copy(alpha = 0.65f))
                     }
                 } else {
-                    LazyColumn(state = catalogState, modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        itemsIndexed(controller.chapters, key = { _, chapter -> chapter.id }) { index, chapter ->
-                            val isCurrent = chapter.id == activeChapter?.id
-                            val progress = catalogProgress[chapter.id]
-                            val rowInteraction = remember(chapter.id) { MutableInteractionSource() }
-                            val rowFocused by rowInteraction.collectIsFocusedAsState()
-                            val shape = RoundedCornerShape(3.dp)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 46.dp)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                                    .clip(shape)
-                                    .background(if (isCurrent) palette.accent.copy(alpha = 0.12f) else Color.Transparent)
-                                    .border(if (rowFocused) 2.dp else 0.dp, if (rowFocused) palette.accent else Color.Transparent, shape)
-                                    .clickable(
-                                        interactionSource = rowInteraction,
-                                        indication = null,
-                                        role = Role.Button,
-                                        onClick = { onSelectChapter(chapter) },
-                                    )
-                                    .padding(horizontal = 10.dp, vertical = 7.dp)
-                                    .semantics {
-                                        if (isCurrent) stateDescription = "当前章节"
-                                    },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(
-                                    Modifier
-                                        .width(3.dp)
-                                        .height(18.dp)
-                                        .background(if (isCurrent) palette.accent else Color.Transparent, RoundedCornerShape(1.5.dp)),
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${index + 1}. ${chapter.displayTitle}",
-                                        style = BaimiaoType.bodyMedium,
-                                        color = if (isCurrent) palette.accent else palette.ink,
-                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (chapter.pageCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(palette.canvas.copy(alpha = 0.55f))
+                            .border(0.7.dp, palette.ink.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BasicTextField(
+                            value = catalogQuery,
+                            onValueChange = { catalogQuery = it },
+                            singleLine = true,
+                            textStyle = BaimiaoType.bodyMedium.copy(color = palette.ink),
+                            cursorBrush = SolidColor(palette.accent),
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { contentDescription = ReaderStrings.catalogSearchHint },
+                            decorationBox = { innerTextField ->
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                    if (catalogQuery.isEmpty()) {
                                         Text(
-                                            text = "${chapter.pageCount} 页",
-                                            style = BaimiaoType.labelSmall,
-                                            color = palette.ink.copy(alpha = 0.5f),
+                                            text = ReaderStrings.catalogSearchHint,
+                                            style = BaimiaoType.bodySmall,
+                                            color = palette.ink.copy(alpha = 0.45f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
+                                    innerTextField()
                                 }
-                                if (progress?.isRead == true) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Check,
-                                        contentDescription = "已读",
-                                        tint = palette.ink.copy(alpha = 0.55f),
-                                        modifier = Modifier.size(16.dp),
+                            },
+                        )
+                        if (catalogQuery.isNotEmpty()) {
+                            Spacer(Modifier.width(6.dp))
+                            ReaderTextAction(
+                                text = "清除",
+                                onClick = { catalogQuery = "" },
+                                palette = palette,
+                            )
+                        }
+                    }
+                    Box(Modifier.fillMaxWidth().height(0.6.dp).background(palette.ink.copy(alpha = 0.10f)))
+                    if (filteredChapters.isEmpty()) {
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text(
+                                ReaderStrings.catalogNoMatch,
+                                style = BaimiaoType.bodyMedium,
+                                color = palette.ink.copy(alpha = 0.65f),
+                            )
+                        }
+                    } else {
+                        LazyColumn(state = catalogState, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            itemsIndexed(filteredChapters, key = { _, chapter -> chapter.id }) { filteredIndex, chapter ->
+                                val index = controller.chapters.indexOfFirst { it.id == chapter.id }
+                                    .takeIf { it >= 0 } ?: filteredIndex
+                                val isCurrent = chapter.id == activeChapter?.id
+                                val progress = catalogProgress[chapter.id]
+                                val rowInteraction = remember(chapter.id) { MutableInteractionSource() }
+                                val rowFocused by rowInteraction.collectIsFocusedAsState()
+                                val shape = RoundedCornerShape(3.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 46.dp)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        .clip(shape)
+                                        .background(if (isCurrent) palette.accent.copy(alpha = 0.12f) else Color.Transparent)
+                                        .border(if (rowFocused) 2.dp else 0.dp, if (rowFocused) palette.accent else Color.Transparent, shape)
+                                        .clickable(
+                                            interactionSource = rowInteraction,
+                                            indication = null,
+                                            role = Role.Button,
+                                            onClick = { onSelectChapter(chapter) },
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                        .semantics {
+                                            if (isCurrent) stateDescription = "当前章节"
+                                        },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .width(3.dp)
+                                            .height(18.dp)
+                                            .background(if (isCurrent) palette.accent else Color.Transparent, RoundedCornerShape(1.5.dp)),
                                     )
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${index + 1}. ${chapter.displayTitle}",
+                                            style = BaimiaoType.bodyMedium,
+                                            color = if (isCurrent) palette.accent else palette.ink,
+                                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (chapter.pageCount > 0) {
+                                            Text(
+                                                text = "${chapter.pageCount} 页",
+                                                style = BaimiaoType.labelSmall,
+                                                color = palette.ink.copy(alpha = 0.5f),
+                                            )
+                                        }
+                                    }
+                                    if (progress?.isRead == true) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Check,
+                                            contentDescription = "已读",
+                                            tint = palette.ink.copy(alpha = 0.55f),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1930,6 +2305,35 @@ private fun ReaderSettingsPanel(
                 }
             }
         }
+        ReaderSettingSection("屏幕亮度", palette, "跟随系统不改变画面；自定义会压暗阅读页面，不影响应用主题") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = readerBrightnessLabel(reader.brightness),
+                    style = BaimiaoType.labelMedium,
+                    color = palette.ink.copy(alpha = 0.84f),
+                    modifier = Modifier.weight(1f),
+                )
+                ReaderChoiceChip(
+                    text = "跟随系统",
+                    selected = reader.brightness < 0f,
+                    onClick = { update { it.copy(brightness = -1f) } },
+                    palette = palette,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            ReaderBrightnessSlider(
+                brightness = reader.brightness,
+                palette = palette,
+                onBrightnessChange = { value ->
+                    // Snap to whole percent so dragging stays smooth and avoids useless disk writes.
+                    val snapped = (value.coerceIn(0f, 1f) * 100f).roundToInt() / 100f
+                    update { it.copy(brightness = snapped) }
+                },
+            )
+        }
         ReaderSettingSection("阅读时", palette) {
             ReaderSwitchRow(
                 title = "保持屏幕常亮",
@@ -1954,7 +2358,7 @@ private fun ReaderSettingsPanel(
             )
         }
         Text(
-            text = "双击页面可放大，Ctrl + 滚轮以鼠标位置缩放，放大后拖动平移；再次双击还原。",
+            text = "双击页面可放大，Ctrl + 滚轮或双指捏合缩放，放大后拖动平移；左右翻页模式可横向滑动、触控板横向滚动或滚轮翻页；再次双击还原。",
             style = BaimiaoType.bodySmall,
             color = palette.ink.copy(alpha = 0.58f),
             modifier = Modifier.padding(top = 6.dp, bottom = 16.dp),

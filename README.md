@@ -2,38 +2,51 @@
 
 > 故事，从一条线开始。中文优先、本地优先的 Windows 10/11 x64 漫画阅读器。
 
-白描桌面版把发现、追更、离线下载与沉浸阅读收进一本安静的书里：没有账号，没有广告，没有社交信息流，也没有统计或崩溃分析 SDK。正式构建只包含两个官方来源：**咚漫（默认）** 与 **MangaDex**。
+白描桌面版把发现、追更、离线下载与沉浸阅读收进一本安静的书里：没有账号，没有广告，没有社交信息流，也没有统计或崩溃分析 SDK。桌面版相对手机端只强不弱：手机端的发现/首页/搜索筛选/详情/书架/历史/阅读器/下载/设置能力已对齐，并补充了桌面侧的托盘后台下载、目录与筛选、批量已读、来源测速、更新提示、亮度与捏合缩放等能力。
+
+`0.2.0` 起提供两个**显式构建、编译期隔离**的版本：
+
+| 版本 | 包名 / 可执行文件 | 内容源 | 安装身份 |
+| --- | --- | --- | --- |
+| **正式版 Release**（默认） | `Baimiao` / `Baimiao.exe` | 仅官方源：**咚漫（默认）**、**MangaDex** | `upgradeUuid` 独立；不包含任何预览源码、端点、密钥、服务文件或图片 fetcher |
+| **预览版 Preview** | `BaimiaoPreview` / `BaimiaoPreview.exe` | 官方源 + 非官方预览源：漫画社、再漫画、拷贝漫画、JMComic（成人，需年龄确认）、原创演示书库 | 独立包名、安装目录与 `upgradeUuid`，不会覆盖正式版 |
 
 本仓库是独立的 Kotlin/JVM + Compose Multiplatform Desktop 项目；Android 版位于只读参考目录 `/home/admin/app/baimiao`，本项目未修改它。
 
 ## 当前状态
 
-- 版本：`0.1.0`（MVP）
+- 版本：`0.2.0`
 - 平台：Windows 10/11 x64（安装包 MSI / EXE，另提供自带运行时的便携 zip）
 - 构建方式：**只通过 GitHub Actions 云端构建**（`windows-latest`），本地不执行 Gradle 构建
-- 正式来源：咚漫、MangaDex；不包含 JMComic 等实验源、调试密钥或自定义图片 fetcher
+- 正式版：仅咚漫、MangaDex；预览版：额外包含 5 个预览源
+- 预览源隔离：预览源码位于 `src/preview` 与 `src/previewTest`，只有 `-Pbaimiao.edition=preview` 才加入编译与打包；CI 会扫描正式版产物断言不含预览类、ServiceLoader 入口、端点与 `jmimg://` 等标记
 
-### 最近一次发布验证（2026-12-19）
+### 发布验证
 
-- `v0.1.0` 标签云端构建 [run 50450421605](https://github.com/zsao9809/comic-app-desktop/actions/runs/50450421605) 通过：`windows-latest` 上 **202 个单测全部通过（0 失败/0 错误/0 跳过）**，jpackage 生成 MSI、EXE 与 app-image，并发布 [Release v0.1.0](https://github.com/zsao9809/comic-app-desktop/releases/tag/v0.1.0)。
-- Release 资产（`Baimiao-0.1.0-windows-x64.msi`、`Baimiao-0.1.0-windows-x64.exe`、`Baimiao-0.1.0-windows-x64-portable.zip`）的 GitHub SHA-256 摘要与 `SHA256SUMS.txt` 中的三条记录逐一比对一致；便携 zip 中央目录含顶层 `Baimiao.exe`、`app/` 与 `runtime/`。
-- 说明：该账号的 Actions artifact 存储配额已满，因此 Actions artifact 上传仅作尽力而为；**正式交付以 GitHub Release 资产为准**。测试数量每次 CI 由 `scripts/test-summary.py` 自动写入 Step Summary。
+- `v0.1.0` 已发布并保留原标签与资产，不被 `0.2.0` 覆盖。
+- `0.2.0` 的正式版与预览版共用 `v0.2.0` Release 标签，各自提供便携 zip、MSI 与 EXE；每次推送与标签触发的 CI 结果、测试数量与发布资产请以 [Actions](https://github.com/zsao9809/comic-app-desktop/actions) 与 [Releases](https://github.com/zsao9809/comic-app-desktop/releases) 为准。
+- 该账号的 Actions artifact 存储配额可能已满，因此 Actions artifact 上传仅作尽力而为；**正式交付以 GitHub Release 资产为准**。测试数量每次 CI 由 `scripts/test-summary.py` 自动写入 Step Summary。
 
 ## 下载与校验
 
-从 [Releases](https://github.com/zsao9809/comic-app-desktop/releases) 下载对应版本的三类产物：
+从 [Releases](https://github.com/zsao9809/comic-app-desktop/releases) 下载 `v0.2.0`：
 
 | 文件 | 说明 |
 | --- | --- |
-| `Baimiao-0.1.0-windows-x64.msi` | Windows 安装包（WiX / jpackage） |
-| `Baimiao-0.1.0-windows-x64.exe` | Windows 可执行安装包（jpackage） |
-| `Baimiao-0.1.0-windows-x64-portable.zip` | 便携版，解压后运行 `Baimiao.exe`，无需另装 Java |
-| `SHA256SUMS.txt` | 与上述资产文件名一致的 SHA-256 校验和 |
+| `Baimiao-0.2.0-windows-x64.msi` | 正式版 Windows 安装包（WiX / jpackage） |
+| `Baimiao-0.2.0-windows-x64.exe` | 正式版 Windows 可执行安装包（jpackage） |
+| `Baimiao-0.2.0-windows-x64-portable.zip` | 正式版便携包，解压后运行顶层 `Baimiao.exe`，无需另装 Java |
+| `Baimiao-0.2.0-preview-windows-x64.msi` | 预览版安装包（`BaimiaoPreview`） |
+| `Baimiao-0.2.0-preview-windows-x64.exe` | 预览版可执行安装包 |
+| `Baimiao-0.2.0-preview-windows-x64-portable.zip` | 预览版便携包，解压后运行顶层 `BaimiaoPreview.exe` |
+| `Baimiao-windows-x64-sbom.spdx.json` | 正式版 app-image 的 SPDX SBOM（仅 CI 非 PR 构建尽力生成） |
+| `SHA256SUMS.txt` | 与上述全部资产文件名一致的 SHA-256 校验和 |
 
 在 PowerShell 中校验：
 
 ```powershell
-Get-FileHash .\Baimiao-0.1.0-windows-x64.msi -Algorithm SHA256
+Get-FileHash .\Baimiao-0.2.0-windows-x64.msi -Algorithm SHA256
+Get-FileHash .\Baimiao-0.2.0-preview-windows-x64-portable.zip -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -41,19 +54,25 @@ Get-Content .\SHA256SUMS.txt
 
 | 模块 | 已实现 |
 | --- | --- |
-| 发现 | 官方来源切换（咚漫默认 / MangaDex）；热门 / 最新分页；关键词搜索；来源能力驱动筛选与排序；搜索历史（最近 20 条、去重置顶、单删/清空、固定头部+内部滚动浮层）；刷新保留旧结果；加载更多失败按当前 offset 重试且不清空列表 |
-| 作品详情 | 靛蓝封面页头、封面/标题/作者/简介/状态/标签/来源；加入/移出书架；章节正倒序、已读/未读标记、单章下载/重试/暂停/删除；离线可打开已缓存详情与已下载章节 |
-| 书架 | 本地收藏与阅读进度合并；最近阅读/最近加入/标题排序；全部/在读/未开始筛选；继续/开始阅读；手动检查更新；单本或批量选择移除（保留历史与下载） |
+| 首次引导 | 两步引导（欢迎 → 翻页方式/方向、界面主题、版本与内容声明）；预览版显示预览源声明；完成后写入设置；可“先逛逛”跳过 |
+| 首页 | 继续阅读 Hero（阅读历史/进度线）、最近上架、书架更新 rail、最近更新三列网格、热门横栏；骨架屏；刷新保留旧内容；目录/本地失败独立降级 |
+| 发现 | 来源能力驱动的来源切换（正式版 2 个官方源；预览版追加 5 个预览源，成人源需弹窗确认）；热门 / 最新分页；关键词搜索；按能力启用排序/状态/多标签筛选；搜索历史（最近 20 条、单删/清空）；刷新保留旧结果；加载更多失败按当前 offset 重试 |
+| 搜索结果 | 独立结果页与分页/筛选面板；来源能力裁剪无效筛选；作者/标签/选区文本跳转搜索（`SelectableCopyText` 支持选中复制与搜索） |
+| 作品详情 | 靛蓝封面页头、封面/标题/作者/简介/状态/标签/来源；加入/移出书架；章节正倒序、已读/未读标记、批量标记已读/未读、每页章节条数（5–20）、跳页与分页；单章下载/重试/暂停/删除（不支持下载的来源隐藏入口）；离线可打开已缓存详情与已下载章节 |
+| 书架 | 本地收藏与阅读进度合并；最近阅读/最近加入/标题排序；全部/在读/未开始筛选；继续/开始阅读；手动检查更新；单本/批量移除（保留历史与下载） |
 | 历史 | 按日期分组；续读入口；仅隐藏历史（保留进度）或清除历史与进度；清空全部历史与进度 |
-| 阅读器 | 纵向连续滚动 / 左右翻页（LTR / RTL）；滚轮滚动；`Ctrl+滚轮` 以鼠标为焦点缩放；拖拽平移；双击 200ms 缩放/还原（1–5 倍）；进度条实时预览、逐页吸附、松手提交、稳定 `chapterId+pageIndex` 目标；跨话连续阅读与下一话前 2 张图预取（横向按 0–4 预加载页数）；精确恢复章节/页/滚动偏移；已下载章节离线优先；加载/失败/重试状态；控制栏自动隐藏 |
-| 阅读设置 | 纵向/左右、LTR/RTL、背景（纸色/夜色/纯黑）、图片适配（宽度/高度/原始）、页间距、保持常亮（Windows API）、省流图片、显示页码、预加载页数；即时生效并持久化 |
-| 离线下载 | 单章队列；暂停/继续/重试/删除；进度与磁盘占用；并发数 1–4 真实生效；已验证页面不重下；`.part` 临时文件 + 原子重命名；失败/取消清理；退出时安全回队，下次启动恢复未完成任务；OkHttp 请求可取消 |
-| 设置与数据 | 主题（跟随系统/浅色/深色）；默认内容源；阅读设置；下载并发数；清除图片缓存/搜索记录/阅读记录与进度；本地 JSON 备份导出/导入（`Ctrl+O` 导入）；隐私说明与版本信息 |
+| 阅读器 | 纵向连续滚动 / 左右翻页（LTR / RTL）；`Ctrl+滚轮` 以鼠标为焦点缩放（1–5 倍）；多指捏合缩放与平移；双击 200ms 缩放/还原；纵向/横向触控板滚动翻页与单指横向拖拽翻页（64dp 阈值）；进度条实时预览、逐页吸附、松手提交；跨话连续阅读与下一话预加载（纵向前 2 张 / 横向按 0–4 页），上一话自动预加载与失败重试；目录搜索；亮度调节（跟随系统或 0–100% 压暗）；精确恢复章节/页/滚动偏移；已下载章节离线优先；加载/失败/重试状态；控制栏自动隐藏 |
+| 阅读设置 | 纵向/左右、LTR/RTL、背景（纸色/夜色/纯黑）、图片适配（宽度/高度/原始）、页间距、保持常亮（Windows API）、省流图片、显示页码、预加载页数、亮度、章节每页条数；即时生效并持久化；设置页与阅读器抽屉共用 |
+| 离线下载 | 单章队列；暂停/继续/重试/删除；并发数 1–4 真实生效；**仅 Wi-Fi / 非计费网络下载**（Windows Network List Manager 计费检测 + JNA COM，回退网卡枚举，可注入策略测试）；磁盘空间预检（入队 32 MB、worker 按页数估算 8 MB 起）；图片魔数校验（JPEG/PNG/GIF/WebP/AVIF，按实际格式决定扩展名）；自动指数退避重试（5s 起，最多 4 次，可重试网络/5xx/408/429，非图片/404/磁盘错误不重试）；已验证页面不重下；`.part` + 原子重命名；失败/取消清理；启动恢复；退出时安全回队；按 URL 注入预览源图片请求头 |
+| 托盘与后台 | 有排队/进行中下载时关闭主窗口会最小化到系统托盘继续下载；后台完成/失败发托盘通知；右键托盘可显示或退出；无托盘或无头环境安全退出；退出前刷新进度并释放防休眠 |
+| 我的 | 阅读统计（书架数、已完成章节、本周章节/活跃天数）、历史/下载摘要、阅读设置/设置/内容源/关于与检查更新快捷入口、版本与预览声明 |
+| 设置与数据 | 主题（跟随系统/浅色/深色）；内容源管理入口；完整阅读设置页；下载并发数与 Wi-Fi 限制；清除图片缓存/搜索记录/阅读记录与进度；本地 JSON 备份导出/导入（`Ctrl+O` 导入）；应用更新检查（只打开浏览器，不自动安装）；隐私与许可、第三方声明、版本信息 |
+| 内容源管理 | 来源列表（官方/预览分组）、切换默认源（成人源二次确认并记录确认）、来源官网外链、端点测速页、并发探测与延迟/状态显示、JMComic 域名健康度重置 |
 | 窗口 | 最小 960×640；记忆大小/位置/最大化；全屏阅读（`F11`）；多显示器坐标钳制；高 DPI 下使用 dp/sp 与自适应网格 |
 
-## 键盘快捷键
+## 键盘与手势
 
-| 场景 | 按键 | 行为 |
+| 场景 | 按键/手势 | 行为 |
 | --- | --- | --- |
 | 全局 | `Ctrl+O` | 选择本地备份 JSON，确认后恢复书架、历史、进度与设置（不删除已下载图片） |
 | 全局 | `Esc` | 关闭当前浮层/弹窗/目录/设置；退出全屏；或返回上一级（由当前页面按层级处理） |
@@ -64,100 +83,117 @@ Get-Content .\SHA256SUMS.txt
 | 阅读器 · 纵向 | `PageUp` / `↑` | 向上滚动 |
 | 阅读器 · 左右 | `Space` / `PageDown` / 方向键 | 按 LTR/RTL 翻到下一页（RTL 时左方向键为下一页） |
 | 阅读器 · 左右 | `PageUp` / 另一侧方向键 | 翻到上一页 |
+| 阅读器 · 左右 | 横向滚动/触控板轻扫、横向拖拽（>64dp） | 按 LTR/RTL 翻页；缩放时不触发 |
+| 阅读器 | 多指捏合 / 放大后拖拽 | 以捏合中心缩放（1–5x）并平移；鼠标 `Ctrl+滚轮` 同样以指针为焦点缩放 |
 | 阅读器 | `Home` / `End` | 当前章第一页 / 最后一页 |
 | 阅读器 | `[` / `]` | 上一话 / 下一话 |
 | 阅读器 | `+` / `-` / `0` | 放大 / 缩小 / 还原 |
 | 阅读器 | `Esc` | 先关闭目录/设置或进度拖动；否则退出全屏（未全屏时返回作品详情） |
-| 阅读器 | `M` 或 `T` | 打开/关闭章节目录 |
-| 阅读器 | `S` | 打开/关闭阅读设置 |
+| 阅读器 | `M` 或 `T` | 打开/关闭章节目录（支持输入关键词过滤标题/话数） |
+| 阅读器 | `S` | 打开/关闭阅读设置（含亮度滑杆） |
 | 阅读器 | 单击左/右 32% 区域 | 左右模式下上一页/下一页（按阅读方向镜像）；中间 36% 切换控制栏 |
 | 阅读器 | 双击 | 1x ↔ 2.5x，200ms 动画，焦点跟随鼠标 |
-| 阅读器 | `Ctrl+滚轮` | 以鼠标位置为焦点缩放（1–5x） |
 
 ## 数据位置与隐私
 
 所有应用数据只保存在本机 `%APPDATA%\Baimiao`（macOS 为 `~/Library/Application Support/Baimiao`，Linux 为 `$XDG_DATA_HOME/Baimiao`）：
 
-- `baimiao.db`：书架、历史、章节进度、作品/章节缓存、搜索历史
+- `baimiao.db`：书架、历史、章节进度与已读标记、作品/章节缓存、搜索历史
 - `downloads.db` 与 `downloads/`：离线任务与页面
-- `settings.json`：主题、阅读设置、默认来源、下载并发、窗口状态
+- `settings.json`：主题、阅读设置（含亮度、章条数）、默认来源、下载并发与仅 Wi-Fi 下载、首次引导完成状态、成人预览源确认记录、上次检查更新时间、窗口状态
 - `image-cache/`：图片缓存（上限 256 MB）
+- `preview-jm-domains.json`（仅预览版且使用 JMComic）：图床候选健康度缓存，不含 Cookie 或账号凭据
 - `backups/`：默认备份目录（也可另存任意位置）
 
-没有账号、云同步或遥测。备份是本地 JSON（schemaVersion 1），包含设置、书架、历史、进度、作品/章节缓存与搜索历史；**不包含离线图片文件**。导入前需要确认，导入失败不会改动现有数据。详见 [docs/PRIVACY.md](docs/PRIVACY.md)。
+没有账号、云同步或遥测。备份是本地 JSON（schemaVersion 1），包含设置、书架、历史、进度、作品/章节缓存与搜索历史；**不包含离线图片文件与下载任务**。导入前需要确认，导入失败不会改动现有数据。检查更新只请求 GitHub Releases API 的版本标签与发布页链接，不读取或执行远程文件；若仓库为私有或未发布导致 404，会给出可读提示并引导打开发布页。详见 [docs/PRIVACY.md](docs/PRIVACY.md)。
 
 ## 构建（仅 GitHub Actions 云端）
 
 本地不运行 Gradle 构建。CI 工作流 [`.github/workflows/windows.yml`](.github/workflows/windows.yml) 在 `windows-latest` 上执行：
 
-1. `./gradlew --no-daemon --stacktrace test` — 全部 JUnit 单测
-2. `python scripts/test-summary.py` — 汇总源码 `@Test` 数与 JUnit XML 实际执行数，写入 Actions Summary 与 `build/test-summary.md`
-3. `./gradlew --no-daemon --stacktrace createReleaseDistributable packageReleaseDistributionForCurrentOS` — jpackage 生成 app-image、MSI、EXE
-4. `./scripts/package-windows.ps1` — 生成带版本的便携 zip、安装包重命名与 `SHA256SUMS.txt`
-5. 推送 `v*` 标签时直接把 `dist/*` 资产发布到 GitHub Release（`SHA256SUMS.txt` 与资产文件名一致，不依赖 Actions artifact 配额）；Actions artifact 上传为尽力而为
+1. **正式版**：`./gradlew --no-daemon --stacktrace test`（默认 release 源码集）→ 发布测试摘要 → `createReleaseDistributable packageReleaseDistributionForCurrentOS` → `verify-edition-isolation.ps1 -Edition release` 扫描应用 JAR 断言无预览类、ServiceLoader 文件、预览端点/密钥与 `jmimg://` 标记 → 尽力生成 SPDX SBOM → `package-windows.ps1 -Edition release` 产出正式版 3 个资产与校验和
+2. **预览版**：`./gradlew --no-daemon --stacktrace clean test -Pbaimiao.edition=preview`（加入 `src/preview` 与 `src/previewTest`）→ 发布测试摘要 → 同样构建并打包 → `verify-edition-isolation.ps1 -Edition preview` 断言预览 provider 与预览类确实存在 → 追加预览版 3 个资产并刷新 `SHA256SUMS.txt`
+3. **供应链**：非 PR 构建尝试 `actions/attest@v4` 生成构建来源与 SBOM 证明（私有仓库可能不支持，设为 `continue-on-error`）；校验 `dist/SHA256SUMS.txt` 与实际文件一致
+4. **发布**：推送 `v*` 标签时直接把 `dist/*` 发布到对应 GitHub Release（使用 tag 自带身份，不覆盖旧版本标签与资产）；Actions artifact 上传为尽力而为
 
-触发方式：推送到 `main`、提交 Pull Request、手动 `workflow_dispatch`，或推送版本标签（如 `v0.1.0`）。
+触发方式：推送到 `main`、提交 Pull Request、手动 `workflow_dispatch`，或推送版本标签（如 `v0.2.0`）。另有每日/手动触发的 [`.github/workflows/live-smoke.yml`](.github/workflows/live-smoke.yml)，在设置 `BAIMIAO_LIVE_SMOKE=1` 时对真实官方源执行最小线上冒烟，普通 CI 中该测试被跳过。
 
 若在允许本地构建的环境中自行开发，可参考以下等价命令（本项目交付过程未在本地执行）：
 
 ```powershell
 .\gradlew.bat test
-.\gradlew.bat run
+.\gradlew.bat clean test -Pbaimiao.edition=preview
 .\gradlew.bat createReleaseDistributable packageReleaseDistributionForCurrentOS
-.\scripts\package-windows.ps1
+.\gradlew.bat createReleaseDistributable packageReleaseDistributionForCurrentOS -Pbaimiao.edition=preview
+.\scripts\package-windows.ps1 -Edition release
+.\scripts\package-windows.ps1 -Edition preview
 ```
 
 ## 测试
 
-测试位于 `src/test/kotlin/com/baimiao/desktop/`，覆盖：
+测试分为 `src/test/kotlin`（正式版）与 `src/previewTest/kotlin`（仅预览版编译），覆盖：
 
-- 来源：咚漫搜索 JSON/榜单/详情/viewer 解析与缓存、分页、HTTP 错误映射、MockWebServer 行为；MangaDex 映射/筛选/章节过滤/@Home 数据省流 URL/标签缓存/错误映射；单调时钟可取消限流器；章节排序与过滤分页
-- 存储：SQLite schema 版本与重开持久化；书架 CRUD/排序/筛选；历史与进度事务；完成粘性、回看、历史保护、旧时间戳不覆盖；单章已读/未读；搜索历史 20 条上限与持久化；缓存；备份往返与损坏 JSON 不破坏原数据
-- 下载：SQLite CAS 状态机；暂停不被 worker 写回；失败重试只补缺失页；并发数 1↔2 实时生效；启动恢复；`.part` 清理；离线本地页面解析
-- 阅读器纯逻辑：缩放/焦点公式与边界；进度条拖动/吸附/实时预览/pending 保持与清理/稳定目标；跨话条目与分隔页；裁剪窗口；下一话前 2 张与横向 0–4 预取；`ProgressCoordinator` 合并、单飞、flush、错误回调；窗口坐标钳制
-- 防休眠：JNA 调用幂等、异常静默降级
+- 来源：咚漫/MangaDex 解析与 MockWebServer 行为、分页、错误映射、诊断端点、来源限流；正式版/预览版来源注册边界测试；预览源（漫画社、再漫画、拷贝漫画、JMComic、演示书库）解析/请求/域名健康度/JM 图片解码与 fetcher；预览源端点与 `META-INF/services` 仅预览版存在
+- 存储与服务：SQLite 持久化、书架/历史/进度/批量已读、阅读统计（本周/活跃天数）、搜索历史、备份往返、设置归一化（亮度、默认源白名单、成人确认、旧 JSON 兼容）、来源测速、更新检查（含 404 降级、版本比较、不泄露错误 body）
+- 下载：SQLite CAS 状态机、暂停/恢复、失败重试只补缺失页、并发数实时生效、计量网络阻塞与放行、磁盘空间预检、图片魔数校验、自动退避重试与不可重试分类、`.part` 清理、离线本地页面解析、按 URL 图片请求头、Windows 计费位判定
+- 阅读器纯逻辑与 UI 数学：缩放/焦点/进度条/跨话条目/前后话预取/亮度曲线/手势翻页/捏合缩放/目录过滤/进度写入；窗口生命周期与托盘隐藏条件
+- UI 自动化：Compose Desktop offscreen `runComposeUiTest` 冒烟测试（芯片选择、禁用按钮、确认弹窗与 Esc、计数点击）
+- 预览版专属：JMComic 核心（请求签名、AES、域名管理、映射、解码、图片下载失败转移）、PreviewImageLoader 工厂注册、演示书库数据与资源；`BAIMIAO_LIVE_SMOKE=1` 线上冒烟（默认跳过）
 
-最近一次云端执行的测试数量以 Actions 的 `Test summary` 与 `test-report` artifact 为准，避免文档手写数字与代码漂移。架构细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+每次 CI 由 `scripts/test-summary.py` 按正式版/预览版分别统计并写入 Step Summary；不要手写“最新测试数量”到文档中，以最近一次 Actions 的 `Test summary` 为准。架构细节见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，测试矩阵见 [docs/TESTING.md](docs/TESTING.md)。
 
 ## 项目结构
 
 ```
 src/main/kotlin/com/baimiao/desktop/
-  Main.kt, App.kt, AppContainer.kt   入口、窗口、导航、依赖装配
-  core/model/                        模型、分页、来源异常、章节排序
+  Main.kt, App.kt, AppContainer.kt   入口、窗口/托盘、导航、依赖装配
+  core/model/                        模型、分页、来源异常、章节排序、来源测速端点
   core/reader/                       缩放/进度条/条目/预取/进度写入/窗口几何纯逻辑
   core/power/                        Windows 防休眠
+  core/                              AppInfo（版本/版本类型）、ExternalLinks、WindowLifecycle 等
   data/settings/                     设置模型与原子 JSON 存储
-  data/source/                       咚漫、MangaDex 与 HTTP/限流
+  data/source/                       官方来源、来源注册表、预览 SPI、限流、测速
   data/db/                           SQLite schema 与 LibraryRepository
-  data/download/                     downloads.db、下载管理器与单页下载
+  data/download/                     downloads.db、下载管理器、网络策略、重试/魔数/单页下载、Windows 计费检测
+  data/update/                       GitHub Releases 更新检查
   data/backup/                       本地 JSON 备份
   data/CatalogService.kt             来源 + 本地优先缓存 + 已下载页面解析
-  ui/theme/, ui/components/          纸墨设计系统与共享组件
-  ui/screens/                        发现/详情/书架/历史/下载/设置/阅读器
-docs/                                ARCHITECTURE.md、PRIVACY.md、TESTING.md
-scripts/                             Windows 打包与测试汇总脚本
-.github/workflows/windows.yml        云端测试、打包、发布
+  ui/theme/, ui/components/          纸墨设计系统、共享组件、可选文本复制
+  ui/screens/                        首页/发现/搜索/详情/书架/历史/下载/我的/设置子页/引导/阅读器
+src/preview/kotlin/com/baimiao/desktop/preview/   仅预览源码集：预览源、JMComic、图片 fetcher、演示书库、ServiceLoader provider
+src/preview/resources/              预览资源：演示 WebP、ServiceLoader 描述
+src/previewTest/kotlin/             预览源码集专属测试
+src/main/resources/legal/           应用内隐私/第三方/OFL 文本
+docs/                               ARCHITECTURE.md、PRIVACY.md、TESTING.md
+scripts/                            Windows 打包、双版本隔离扫描、测试摘要
+.github/workflows/windows.yml       云端双版本测试、打包、隔离扫描、SBOM/证明与发布
+.github/workflows/live-smoke.yml    线上官方源冒烟（每日/手动）
 ```
 
 ## 内容源与版权
 
-- **咚漫**：只读取 `m.dongmanmanhua.cn` 公开免费页面（榜单、日更、搜索、详情、viewer），不绕过登录、付费或地区限制。
-- **MangaDex**：只请求公共 API 的安全内容分级与中文/繁中章节，不发送 API Key 或 Cookie。
-- 白描不托管漫画；在线内容版权归原作者与内容源所有。离线下载仅用于个人本机阅读。
-- 本项目不包含 Android 版的实验来源、调试密钥、Cookie 或 `jmimg://` fetcher。
+- **正式版仅两个官方来源**：
+  - **咚漫**：只读取 `m.dongmanmanhua.cn` 公开免费页面（榜单、日更、搜索、详情、viewer），不绕过登录、付费或地区限制。
+  - **MangaDex**：只请求公共 API 的安全内容分级与中文/繁中章节，不发送 API Key 或 Cookie。
+- **预览版额外包含非官方预览源**（仅供个人调试；正式版不编译、不打包、不注册）：
+  - **漫画社**（`www.311s.com` / `5um.net` 图片 CDN，图片带站点 Referer）
+  - **再漫画**（`v4api.zaimanhua.com` 等公开接口与图床）
+  - **拷贝漫画**（`api.copy4000.com` / `www.copy4000.com` 及接口返回图床）
+  - **JMComic**（非官方移动端接口；成人内容，首次选择需确认成年；不支持离线下载；仅预览版提供）
+  - **演示书库**（完全原创的离线虚构示例，内置 12 张 WebP，不发起网络请求）
+- 白描不托管漫画；在线内容版权归原作者与内容源所有。离线下载仅用于个人本机阅读。预览源为第三方站点公开页面/API 适配，站点与接口可能随时变化；公开发布或商用前应移除。JMComic 为成人内容源，不会自动成为默认源，仅在她/他主动确认后可用；请勿向未成年人提供。
 
-## 已知限制（MVP）
+## 已知限制
 
-- 备份不包含离线图片文件与下载任务；导入不会删除本机 `downloads.db` 或已有离线文件，但换机/重装后需要重新下载离线章节。
-- 安装包说明与版权元数据保持英文 ASCII（WiX MSI/EXE 数据库使用 1252 代码页），应用内界面与文案全部为中文。
-- 图片以在线原始分辨率加载并缓存（上限 256 MB），未做逐页降采样；很大或很长的条漫页会占用更多内存。
-- 阅读器左右模式以点击/键盘/按钮翻页为主，提供 200ms 双击缩放与拖拽平移；未做花哨的 3D 翻页动画。
-- 桌面双指触摸板缩放/捏合未在 Windows 触屏实机验证；鼠标 `Ctrl+滚轮`、双击、拖拽已实现并有纯数学测试。
-- 亮度/滤镜、e-ink、逐作品阅读方向覆盖、后台自动检查更新、系统通知不在 MVP 范围。
-- 在线来源页面或接口随官网改版可能变化；解析器有夹具测试，但无法保证第三方站点永久不变。
-- 仅提供中文界面；无 CBZ/EPUB 本地导入、账号、云同步、评论、OCR/翻译。
+- **代码签名**：当前没有可信 Authenticode 代码签名证书，Windows SmartScreen 可能对安装器/便携包给出未知发布者提示；未伪造签名。CI 仅尽力提供 build provenance/SBOM attestation。
+- **更新检查**：只做 GitHub Releases API 提示与打开浏览器，不做静默下载/安装；仓库若为私有或尚未发布，未认证 API 会返回 404，此时显示可读降级提示与“打开发布页”入口。
+- **Actions artifact 配额**：账号配额可能已满；正式交付依赖 GitHub Release 资产（`dist/*` 在 tag job 内直接上传），artifact 上传仅尽力而为。
+- **备份范围**：备份不包含离线图片文件与下载任务；导入不会删除本机 `downloads.db` 或已有离线文件，但换机/重装后需要重新下载离线章节。
+- **安装器语言**：安装包说明与版权元数据保持英文 ASCII（WiX MSI/EXE 数据库使用 1252 代码页），应用内界面与文案全部为中文。
+- **图片加载**：图片以在线原始分辨率加载并缓存（上限 256 MB），未做逐页降采样；很大或很长的条漫页会占用更多内存。
+- **预览源稳定性**：预览源依赖第三方站点/接口，可能失效或变更；解析器有夹具测试但不能保证永久可用。JMComic 不含离线下载；演示书库仅预览版。
+- **平台验证**：Windows 10/11 实机安装/升级、Windows 触屏多指捏合、Windows 计费网络真实切换与托盘通知仍建议手工走查；CI 以夹具、纯逻辑与 offscreen UI 测试为主。仅提供中文界面；无 CBZ/EPUB 本地导入、账号、云同步、评论、OCR/翻译。
 
 ## 许可
 
-代码采用 [MIT License](LICENSE)。品牌字体 Baimiao Serif 来自 Android 项目（基于 Noto Serif SC 子集，SIL OFL 1.1），许可证见 `licenses/OFL-BaimiaoSerif.txt`；第三方组件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。领域模型、解析规则、视觉令牌与阅读器数学参考自 Android 版白描并在本仓库重新实现。
+代码采用 [MIT License](LICENSE)。品牌字体 Baimiao Serif 来自 Android 项目（基于 Noto Serif SC 子集，SIL OFL 1.1），许可证见 `licenses/OFL-BaimiaoSerif.txt`；第三方组件见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。领域模型、解析规则、视觉令牌、阅读器数学与预览源参考自 Android 版白描并在本仓库重新实现。

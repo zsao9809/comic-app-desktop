@@ -2,17 +2,41 @@ package com.baimiao.desktop.core
 
 import java.util.Properties
 
-object AppInfo {
-    val version: String by lazy {
-        runCatching {
-            val props = Properties()
-            AppInfo::class.java.getResourceAsStream("/app.properties")?.use { props.load(it) }
-            props.getProperty("version")?.trim().orEmpty()
-        }.getOrDefault("").ifBlank { "0.1.0" }
+enum class AppEdition(val wire: String, val label: String) {
+    RELEASE("release", "正式版"),
+    PREVIEW("preview", "预览版");
+
+    val isPreview: Boolean get() = this == PREVIEW
+
+    companion object {
+        fun fromWire(value: String?): AppEdition =
+            entries.firstOrNull { it.wire == value?.trim()?.lowercase() } ?: RELEASE
     }
+}
+
+object AppInfo {
+    private val props: Properties by lazy {
+        runCatching {
+            Properties().apply {
+                AppInfo::class.java.getResourceAsStream("/app.properties")?.use { load(it) }
+            }
+        }.getOrDefault(Properties())
+    }
+
+    /** Base numeric version without a channel suffix, e.g. `0.2.0`. */
+    val baseVersion: String by lazy { props.getProperty("version")?.trim().orEmpty().ifBlank { "0.2.0" } }
+
+    /** Full version shown in UI/backups, e.g. `0.2.0` or `0.2.0-preview`. */
+    val version: String by lazy {
+        props.getProperty("displayVersion")?.trim().orEmpty().ifBlank { baseVersion }
+    }
+
+    val edition: AppEdition by lazy { AppEdition.fromWire(props.getProperty("edition")) }
+    val isPreview: Boolean get() = edition.isPreview
 
     const val appName: String = "白描"
     const val appId: String = "com.baimiao.desktop"
+    const val repositoryUrl: String = "https://github.com/zsao9809/comic-app-desktop"
     const val privacySummary: String =
         "白描不设账号、不接入广告或统计 SDK，也不会上传你的书架、阅读进度或搜索记录。" +
             "所有数据只保存在本机 %APPDATA%\\Baimiao（其他系统为对应用户数据目录）。"

@@ -1,0 +1,42 @@
+name: Live source smoke
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  official-live-smoke:
+    name: Official sources live smoke
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Official sources live smoke
+        shell: pwsh
+        env:
+          BAIMIAO_LIVE_SMOKE: '1'
+        run: ./gradlew --no-daemon --stacktrace test --tests "com.baimiao.desktop.live.OfficialSourcesLiveSmokeTest"
+
+      - name: Upload live smoke report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-smoke-report
+          path: build/reports/tests/test
+          if-no-files-found: ignore
+          retention-days: 3

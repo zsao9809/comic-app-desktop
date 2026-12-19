@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,6 +53,7 @@ import com.baimiao.desktop.ui.theme.BaimiaoType
 /**
  * 详情页章节行：已读指示（朱砂圆点 + 对勾 / 空心圆环）、章节标题与元信息、标已读/未读、下载动作。
  * 行本身可点击打开阅读器；右侧两个图标按钮各自独立响应，不会触发行点击。
+ * 批量选择模式下左侧改为选择框，点击行切换选中而不打开阅读器，并隐藏单章动作。
  */
 @Composable
 internal fun DetailChapterRow(
@@ -68,6 +70,9 @@ internal fun DetailChapterRow(
     onRetry: () -> Unit,
     onCompletedClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelected: () -> Unit = {},
 ) {
     val colors = BaimiaoTheme.colors
     val interaction = remember { MutableInteractionSource() }
@@ -77,37 +82,71 @@ internal fun DetailChapterRow(
     val meta = remember(chapter.isReadable, chapter.pageCount, progress?.pageIndex, progress?.pageCount, progress?.isRead, task?.state, task?.completedPages, task?.totalPages) {
         chapterMeta(chapter, progress, task)
     }
+    val rowBackground = when {
+        selectionMode && selected -> colors.indigoSoft.copy(alpha = 0.65f)
+        focused && (readable || selectionMode) -> colors.indigoSoft
+        else -> Color.Transparent
+    }
     val rowModifier = modifier
         .fillMaxWidth()
         .heightIn(min = 54.dp)
         .clip(shape)
-        .background(if (focused && readable) colors.indigoSoft else Color.Transparent)
+        .background(rowBackground)
         .border(
-            width = if (focused && readable) 1.6.dp else 0.dp,
-            color = if (focused && readable) colors.indigo else Color.Transparent,
+            width = if (focused && (readable || selectionMode)) 1.6.dp else 0.dp,
+            color = if (focused && (readable || selectionMode)) colors.indigo else Color.Transparent,
             shape = shape,
         )
         .then(
-            if (readable) {
-                Modifier.clickable(
+            when {
+                selectionMode && readable -> Modifier.toggleable(
+                    value = selected,
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Checkbox,
+                    onValueChange = { onToggleSelected() },
+                )
+                selectionMode -> Modifier
+                readable -> Modifier.clickable(
                     interactionSource = interaction,
                     indication = null,
                     role = Role.Button,
                     onClickLabel = DetailChapterStrings.openLabel(chapter.displayTitle),
                     onClick = onOpen,
                 )
-            } else {
-                Modifier
+                else -> Modifier
             },
         )
-        .semantics { stateDescription = if (read) DetailChapterStrings.READ else DetailChapterStrings.UNREAD }
+        .semantics {
+            if (selectionMode) {
+                stateDescription = when {
+                    !readable -> DetailChapterStrings.EXTERNAL_CHAPTER
+                    selected -> DetailChapterStrings.SELECTED
+                    else -> DetailChapterStrings.NOT_SELECTED
+                }
+            } else {
+                stateDescription = if (read) DetailChapterStrings.READ else DetailChapterStrings.UNREAD
+            }
+        }
 
     Column(rowModifier) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            ReadIndicator(read = read)
+            if (selectionMode) {
+                SelectionIndicator(
+                    selected = selected,
+                    enabled = readable,
+                    contentDescription = if (selected) {
+                        DetailChapterStrings.deselectLabel(chapter.displayTitle)
+                    } else {
+                        DetailChapterStrings.selectLabel(chapter.displayTitle)
+                    },
+                )
+            } else {
+                ReadIndicator(read = read)
+            }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -132,30 +171,74 @@ internal fun DetailChapterRow(
                     )
                 }
             }
-            Spacer(Modifier.width(4.dp))
-            BaimiaoIconButton(
-                icon = if (read) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                contentDescription = if (read) DetailChapterStrings.MARK_UNREAD else DetailChapterStrings.MARK_READ,
-                onClick = onToggleRead,
-                tint = if (read) colors.seal else colors.inkMuted,
-                size = 40.dp,
-                iconSize = 20.dp,
-            )
-            DownloadAction(
-                chapter = chapter,
-                task = task,
-                canDownload = canDownload,
-                onEnqueue = onEnqueue,
-                onPause = onPause,
-                onResume = onResume,
-                onRetry = onRetry,
-                onCompletedClick = onCompletedClick,
-            )
+            if (!selectionMode) {
+                Spacer(Modifier.width(4.dp))
+                BaimiaoIconButton(
+                    icon = if (read) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                    contentDescription = if (read) DetailChapterStrings.MARK_UNREAD else DetailChapterStrings.MARK_READ,
+                    onClick = onToggleRead,
+                    tint = if (read) colors.seal else colors.inkMuted,
+                    size = 40.dp,
+                    iconSize = 20.dp,
+                )
+                DownloadAction(
+                    chapter = chapter,
+                    task = task,
+                    canDownload = canDownload,
+                    onEnqueue = onEnqueue,
+                    onPause = onPause,
+                    onResume = onResume,
+                    onRetry = onRetry,
+                    onCompletedClick = onCompletedClick,
+                )
+            }
         }
         Hairline(
             modifier = Modifier.padding(start = 2.dp, end = 2.dp),
             color = colors.rule.copy(alpha = 0.55f),
         )
+    }
+}
+
+@Composable
+private fun SelectionIndicator(
+    selected: Boolean,
+    enabled: Boolean,
+    contentDescription: String,
+) {
+    val colors = BaimiaoTheme.colors
+    val shape = RoundedCornerShape(3.dp)
+    Box(
+        modifier = Modifier
+            .size(24.dp)
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .clip(shape)
+                .background(if (selected) colors.indigo else Color.Transparent)
+                .border(
+                    width = 1.2.dp,
+                    color = when {
+                        selected -> colors.indigo
+                        enabled -> colors.inkMuted
+                        else -> colors.inkFaint.copy(alpha = 0.5f)
+                    },
+                    shape = shape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = null,
+                    tint = colors.onIndigo,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+        }
     }
 }
 
@@ -282,6 +365,8 @@ private fun chapterMeta(chapter: Chapter, progress: ChapterProgress?, task: Down
 private object DetailChapterStrings {
     const val READ = "已读"
     const val UNREAD = "未读"
+    const val SELECTED = "已选中"
+    const val NOT_SELECTED = "未选中"
     const val MARK_READ = "标记为已读"
     const val MARK_UNREAD = "标记为未读"
     const val PAUSE_DOWNLOAD = "暂停下载"
@@ -294,6 +379,8 @@ private object DetailChapterStrings {
     const val DOWNLOADED = "已下载"
 
     fun openLabel(title: String) = "阅读 $title"
+    fun selectLabel(title: String) = "选择 $title"
+    fun deselectLabel(title: String) = "取消选择 $title"
     fun pages(count: Int) = "$count 页"
     fun readingProgress(current: Int, total: Int) = "读到 $current/$total 页"
     fun downloading(completed: Int, total: Int) = "下载中 $completed/$total"

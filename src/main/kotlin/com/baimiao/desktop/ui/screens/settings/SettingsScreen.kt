@@ -2,27 +2,17 @@ package com.baimiao.desktop.ui.screens.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -42,24 +32,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.baimiao.desktop.AppContainer
 import com.baimiao.desktop.core.AppInfo
 import com.baimiao.desktop.core.Formatters
-import com.baimiao.desktop.core.model.ComicSource
-import com.baimiao.desktop.core.model.SourceCapabilities
 import com.baimiao.desktop.core.model.SourceErrorMessages
-import com.baimiao.desktop.data.settings.ImageFit
-import com.baimiao.desktop.data.settings.ReaderBackground
-import com.baimiao.desktop.data.settings.ReaderMode
+import com.baimiao.desktop.data.settings.AppSettings
 import com.baimiao.desktop.data.settings.ReaderSettings
-import com.baimiao.desktop.data.settings.ReadingDirection
 import com.baimiao.desktop.data.settings.ThemeMode
 import com.baimiao.desktop.ui.components.BaimiaoButton
 import com.baimiao.desktop.ui.components.BaimiaoChoiceChip
@@ -67,7 +49,6 @@ import com.baimiao.desktop.ui.components.BaimiaoConfirmDialog
 import com.baimiao.desktop.ui.components.Hairline
 import com.baimiao.desktop.ui.theme.BaimiaoTheme
 import com.baimiao.desktop.ui.theme.BaimiaoType
-import com.baimiao.desktop.ui.theme.ReaderPalette
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.awt.FileDialog
@@ -78,51 +59,35 @@ import java.time.format.DateTimeFormatter
 
 private object SettingsStrings {
     const val title = "设置"
-    const val subtitle = "外观、阅读、下载与本地数据"
+    const val subtitle = "外观、阅读、下载、内容源与本地数据"
     const val confirmClear = "清除"
-    const val cancel = "取消"
+    const val previewBadge = "预览版"
 
     const val sectionAppearance = "外观"
     const val themeTitle = "主题"
     const val themeDesc = "选择界面的明暗风格；跟随系统会随系统外观切换，并立即生效。"
 
     const val sectionSources = "内容源"
+    const val currentSourceLabel = "当前默认内容源"
+    const val previewSourceTag = "预览源"
+    const val adultSourceTag = "成人内容"
     const val defaultSourceTitle = "默认内容源"
-    const val defaultSourceDesc = "打开发现页时优先展示的内容源；书架与阅读记录不受影响。"
-    const val defaultSourceTag = "默认来源"
-    const val sourcesNote = "正式版仅包含这两个官方来源；不包含任何实验来源、调试密钥或自定义源。"
-    const val capLatest = "热门/最新"
-    const val capPopular = "热门"
-    const val capSearch = "搜索"
-    const val capSort = "排序"
-    const val capStatus = "状态筛选"
-    const val capTag = "标签筛选"
-    const val capMultiTag = "多标签"
-    const val capDataSaver = "省流图片"
-    const val capDownload = "离线下载"
+    const val defaultSourceDesc = "默认内容源决定发现页优先展示的来源；切换默认来源、查看源站信息、成人内容确认或端点测速，请前往内容源管理。"
+    const val manageSourcesButton = "管理内容源与测速"
+    const val sourcesNoteRelease = "正式版仅包含咚漫与 MangaDex 两个官方公开内容源，不包含任何实验来源、调试密钥或自定义源。"
+    const val sourcesNotePreview = "当前为预览版：额外包含非官方预览源，仅供个人调试，正式版不包含。"
+    const val sourceUnknown = "未知来源"
 
     const val sectionReader = "阅读"
-    const val readerModeTitle = "阅读方式"
-    const val readerModeDesc = "纵向连续适合条漫与长页；左右翻页适合传统页漫。"
-    const val directionTitle = "翻页方向"
-    const val directionDesc = "仅左右翻页模式生效；纵向连续始终向下滚动。"
-    const val backgroundTitle = "阅读背景"
-    const val backgroundDesc = "仅影响阅读器画布；纸色适合白天，夜色与纯黑适合夜间。"
-    const val imageFitTitle = "图片适配"
-    const val imageFitDesc = "适配宽度适合条漫，适配高度适合整页阅读；原始尺寸保持图片原样。"
-    const val pageGapTitle = "页面间距"
-    const val preloadTitle = "预加载页数"
-    const val preloadDesc = "纵向模式预取下一话前 2 张；左右模式按此处页数预加载下一话图片。"
-    const val keepAwakeTitle = "保持屏幕常亮"
-    const val keepAwakeDesc = "阅读时阻止屏幕休眠；Windows 使用防休眠 API，失败会静默降级。"
-    const val dataSaverTitle = "省流图片"
-    const val dataSaverDesc = "在支持的来源上优先加载较小尺寸的图片；仅 MangaDex 生效。"
-    const val showPageNumberTitle = "显示页码"
-    const val showPageNumberDesc = "在阅读器底部显示当前页码与所在章节。"
+    const val openReaderSettingsTitle = "打开完整阅读设置页"
+    const val openReaderSettingsDesc = "在独立页面中调整全部阅读选项；与下方控件实时同步，所有修改即时生效。"
+    const val readerNote = "所有修改即时生效并保存为默认阅读设置；阅读器抽屉与设置页共用同一份设置。"
 
     const val sectionDownload = "下载"
     const val downloadConcurrencyTitle = "同时下载章节数"
     const val downloadConcurrencyDesc = "对正在下载和排队中的任务立即生效，可在 1–4 之间调整。"
+    const val wifiOnlyTitle = "仅 Wi-Fi / 非计费网络下载"
+    const val wifiOnlyDesc = "开启后仅在非计费网络（Wi-Fi/有线）下载；蜂窝或计量网络下排队任务会等待，已开始任务不受影响。Windows 使用系统计费网络状态检测，检测不可用时可在桌面宽带环境关闭此开关。"
 
     const val sectionStorage = "存储与数据"
     const val imageCacheTitle = "图片缓存"
@@ -162,13 +127,15 @@ private object SettingsStrings {
     const val aboutVersionTitle = "版本"
     const val aboutDataTitle = "数据位置"
     const val aboutLicenseTitle = "开源与字体许可"
-    const val aboutLicenseBody = "界面使用 Baimiao Serif 品牌字体（基于 Noto Serif SC 子集，SIL OFL 1.1）。Kotlin、Compose、Coil、OkHttp、Jsoup、sqlite-jdbc、JNA 等第三方组件许可见 THIRD_PARTY_NOTICES.md。"
+    const val aboutLicenseBody = "界面使用 Baimiao Serif 品牌字体（基于 Noto Serif SC 子集，SIL OFL 1.1）。Kotlin、Compose、Coil、OkHttp、Jsoup、sqlite-jdbc、JNA 等第三方组件许可见「隐私与许可」页。"
+    const val aboutOpenTitle = "关于白描"
+    const val aboutOpenDesc = "版本信息、内容与版权、隐私与开源致谢。"
+    const val privacyOpenTitle = "隐私与许可"
+    const val privacyOpenDesc = "隐私说明、第三方声明与 Baimiao Serif 字体许可。"
 
-    val pageGapOptions = listOf(0 to "无缝", 6 to "窄", 12 to "适中", 20 to "宽")
-    val preloadOptions = listOf(0, 1, 2, 3, 4)
-    val concurrencyOptions = listOf(1, 2, 3, 4)
+    const val concurrencyOptions = listOf(1, 2, 3, 4)
 
-    fun readerGapDesc(current: Int) = "各页之间的空隙（单位 dp）；当前为 $current dp。"
+    fun versionLine(version: String) = "版本 $version"
     fun imageCacheDesc(size: String) = "$imageCacheDescPrefix$size。"
     fun backupDefaultDir(path: String) = "默认目录：$path"
     fun backupExported(name: String) = "备份已导出：$name"
@@ -176,9 +143,9 @@ private object SettingsStrings {
     fun clearImageCacheFailed(detail: String) = "清除图片缓存失败：$detail"
     fun clearSearchHistoryFailed(detail: String) = "清除搜索记录失败：$detail"
     fun clearReadingDataFailed(detail: String) = "清除阅读记录与进度失败：$detail"
-    fun preloadLabel(pages: Int) = if (pages <= 0) "不预加载" else "$pages 页"
     fun concurrencyLabel(count: Int) = "$count 章"
     fun aboutVersionLine(version: String) = "白描桌面版 · 版本 $version"
+    fun saveSettingsFailed(detail: String) = "保存设置失败：$detail"
 }
 
 private enum class SettingsConfirm {
@@ -192,6 +159,10 @@ fun SettingsScreen(
     container: AppContainer,
     onMessage: (String) -> Unit,
     onRequestImport: () -> Unit,
+    onOpenReaderSettings: () -> Unit,
+    onOpenSourceInfo: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onOpenPrivacy: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = BaimiaoTheme.colors
@@ -217,10 +188,20 @@ fun SettingsScreen(
         cacheLoading = false
     }
 
-    fun updateReader(transform: (ReaderSettings) -> ReaderSettings) {
-        container.settingsStore.update { current ->
-            current.copy(reader = transform(current.reader))
+    fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        try {
+            container.settingsStore.update(transform)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            latestOnMessage.value(
+                SettingsStrings.saveSettingsFailed(SourceErrorMessages.diskMessage(t)),
+            )
         }
+    }
+
+    fun updateReader(transform: (ReaderSettings) -> ReaderSettings) {
+        updateSettings { current -> current.copy(reader = transform(current.reader)) }
     }
 
     fun clearImageCacheNow() {
@@ -348,8 +329,10 @@ fun SettingsScreen(
         cacheLoading -> SettingsStrings.cacheMeasuring
         else -> SettingsStrings.cacheUnknown
     }
+    val currentSource = container.sources.get(settings.defaultSource)
+        ?: container.sources.official.firstOrNull()
 
-    Box(modifier.fillMaxSize().background(colors.paper)) {
+    Box(modifier.fillMaxSize().background(colors.paper).testTag("settings_screen")) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth()) {
                 Row(
@@ -373,11 +356,18 @@ fun SettingsScreen(
                             color = colors.inkMuted,
                         )
                     }
-                    Text(
-                        text = "版本 ${AppInfo.version}",
-                        style = BaimiaoType.labelMedium,
-                        color = colors.inkFaint,
-                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = SettingsStrings.versionLine(AppInfo.version),
+                            style = BaimiaoType.labelMedium,
+                            color = colors.inkFaint,
+                        )
+                        if (AppInfo.isPreview) {
+                            Spacer(Modifier.height(5.dp))
+                            SealStamp(SettingsStrings.previewBadge)
+                        }
+                    }
                 }
             }
             Hairline()
@@ -399,136 +389,105 @@ fun SettingsScreen(
                             BaimiaoChoiceChip(
                                 text = mode.label,
                                 selected = settings.theme == mode,
-                                onClick = {
-                                    container.settingsStore.update { it.copy(theme = mode) }
-                                },
+                                onClick = { updateSettings { it.copy(theme = mode) } },
                             )
                         }
                     }
                 }
 
                 SettingsSection(title = SettingsStrings.sectionSources) {
-                    SettingChoiceBlock(
-                        title = SettingsStrings.defaultSourceTitle,
-                        description = SettingsStrings.defaultSourceDesc,
+                    val cardShape = RoundedCornerShape(4.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .clip(cardShape)
+                            .background(colors.paperRaised)
+                            .border(0.6.dp, colors.rule, cardShape)
+                            .padding(16.dp),
                     ) {
-                        container.sources.official.forEach { source ->
-                            BaimiaoChoiceChip(
-                                text = source.name,
-                                selected = settings.defaultSource == source.id,
-                                onClick = {
-                                    container.settingsStore.update { it.copy(defaultSource = source.id) }
-                                },
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = SettingsStrings.currentSourceLabel,
+                                    style = BaimiaoType.labelSmall,
+                                    color = colors.inkMuted,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = currentSource?.name ?: SettingsStrings.sourceUnknown,
+                                    style = BaimiaoType.titleLarge,
+                                    color = colors.ink,
+                                )
+                            }
+                            if (currentSource?.isPreviewOnly == true) {
+                                Spacer(Modifier.width(8.dp))
+                                SettingsTag(
+                                    text = SettingsStrings.previewSourceTag,
+                                    highlighted = true,
+                                )
+                            }
+                            if (currentSource?.isAdultContent == true) {
+                                Spacer(Modifier.width(6.dp))
+                                SettingsTag(
+                                    text = SettingsStrings.adultSourceTag,
+                                    danger = true,
+                                )
+                            }
+                        }
+                        if (currentSource != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = currentSource.description,
+                                style = BaimiaoType.bodySmall,
+                                color = colors.inkMuted,
                             )
                         }
                     }
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Spacer(Modifier.height(8.dp))
+                    SettingActionBlock(
+                        title = SettingsStrings.defaultSourceTitle,
+                        description = SettingsStrings.defaultSourceDesc,
                     ) {
-                        container.sources.official.forEach { source ->
-                            SourceCard(source = source, isDefault = settings.defaultSource == source.id)
-                        }
+                        BaimiaoButton(
+                            text = SettingsStrings.manageSourcesButton,
+                            onClick = onOpenSourceInfo,
+                            primary = true,
+                            minHeight = 40.dp,
+                        )
                     }
-                    Spacer(Modifier.height(10.dp))
                     Text(
-                        text = SettingsStrings.sourcesNote,
+                        text = if (AppInfo.isPreview) {
+                            SettingsStrings.sourcesNotePreview
+                        } else {
+                            SettingsStrings.sourcesNoteRelease
+                        },
                         style = BaimiaoType.bodySmall,
                         color = colors.inkMuted,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
                     )
                 }
 
                 SettingsSection(title = SettingsStrings.sectionReader) {
-                    SettingChoiceBlock(
-                        title = SettingsStrings.readerModeTitle,
-                        description = SettingsStrings.readerModeDesc,
-                    ) {
-                        ReaderMode.entries.forEach { mode ->
-                            BaimiaoChoiceChip(
-                                text = mode.label,
-                                selected = reader.mode == mode,
-                                onClick = { updateReader { it.copy(mode = mode) } },
-                            )
-                        }
-                    }
-                    SettingChoiceBlock(
-                        title = SettingsStrings.directionTitle,
-                        description = SettingsStrings.directionDesc,
-                    ) {
-                        ReadingDirection.entries.forEach { direction ->
-                            BaimiaoChoiceChip(
-                                text = direction.label,
-                                selected = reader.direction == direction,
-                                onClick = { updateReader { it.copy(direction = direction) } },
-                            )
-                        }
-                    }
-                    SettingChoiceBlock(
-                        title = SettingsStrings.backgroundTitle,
-                        description = SettingsStrings.backgroundDesc,
-                    ) {
-                        ReaderBackground.entries.forEach { background ->
-                            BackgroundChoiceChip(
-                                label = background.label,
-                                swatch = ReaderPalette.of(background).canvas,
-                                selected = reader.background == background,
-                                onClick = { updateReader { it.copy(background = background) } },
-                            )
-                        }
-                    }
-                    SettingChoiceBlock(
-                        title = SettingsStrings.imageFitTitle,
-                        description = SettingsStrings.imageFitDesc,
-                    ) {
-                        ImageFit.entries.forEach { fit ->
-                            BaimiaoChoiceChip(
-                                text = fit.label,
-                                selected = reader.imageFit == fit,
-                                onClick = { updateReader { it.copy(imageFit = fit) } },
-                            )
-                        }
-                    }
-                    SettingChoiceBlock(
-                        title = SettingsStrings.pageGapTitle,
-                        description = SettingsStrings.readerGapDesc(reader.pageGapDp),
-                    ) {
-                        SettingsStrings.pageGapOptions.forEach { (value, label) ->
-                            BaimiaoChoiceChip(
-                                text = "$label $value",
-                                selected = reader.pageGapDp == value,
-                                onClick = { updateReader { it.copy(pageGapDp = value) } },
-                            )
-                        }
-                    }
-                    SettingChoiceBlock(
-                        title = SettingsStrings.preloadTitle,
-                        description = SettingsStrings.preloadDesc,
-                    ) {
-                        SettingsStrings.preloadOptions.forEach { count ->
-                            BaimiaoChoiceChip(
-                                text = SettingsStrings.preloadLabel(count),
-                                selected = reader.preloadPages == count,
-                                onClick = { updateReader { it.copy(preloadPages = count) } },
-                            )
-                        }
-                    }
-                    SettingSwitchRow(
-                        title = SettingsStrings.keepAwakeTitle,
-                        description = SettingsStrings.keepAwakeDesc,
-                        checked = reader.keepAwake,
-                        onCheckedChange = { value -> updateReader { it.copy(keepAwake = value) } },
+                    SettingsNavRow(
+                        title = SettingsStrings.openReaderSettingsTitle,
+                        description = SettingsStrings.openReaderSettingsDesc,
+                        onClick = onOpenReaderSettings,
                     )
-                    SettingSwitchRow(
-                        title = SettingsStrings.dataSaverTitle,
-                        description = SettingsStrings.dataSaverDesc,
-                        checked = reader.dataSaver,
-                        onCheckedChange = { value -> updateReader { it.copy(dataSaver = value) } },
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = SettingsStrings.readerNote,
+                        style = BaimiaoType.bodySmall,
+                        color = colors.inkMuted,
+                        modifier = Modifier.padding(vertical = 4.dp),
                     )
-                    SettingSwitchRow(
-                        title = SettingsStrings.showPageNumberTitle,
-                        description = SettingsStrings.showPageNumberDesc,
-                        checked = reader.showPageNumber,
-                        onCheckedChange = { value -> updateReader { it.copy(showPageNumber = value) } },
+                    ReaderSettingsControls(
+                        reader = reader,
+                        chapterPageSize = settings.chapterPageSize,
+                        onUpdateReader = { transform -> updateReader(transform) },
+                        onChapterPageSizeChange = { size ->
+                            updateSettings { current -> current.copy(chapterPageSize = size) }
+                        },
                     )
                 }
 
@@ -541,12 +500,19 @@ fun SettingsScreen(
                             BaimiaoChoiceChip(
                                 text = SettingsStrings.concurrencyLabel(count),
                                 selected = settings.downloadConcurrency == count,
-                                onClick = {
-                                    container.settingsStore.update { it.copy(downloadConcurrency = count) }
-                                },
+                                onClick = { updateSettings { it.copy(downloadConcurrency = count) } },
                             )
                         }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    SettingSwitchRow(
+                        title = SettingsStrings.wifiOnlyTitle,
+                        description = SettingsStrings.wifiOnlyDesc,
+                        checked = settings.wifiOnlyDownloads,
+                        onCheckedChange = { value ->
+                            updateSettings { it.copy(wifiOnlyDownloads = value) }
+                        },
+                    )
                 }
 
                 SettingsSection(title = SettingsStrings.sectionStorage) {
@@ -669,7 +635,7 @@ fun SettingsScreen(
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            text = SettingsStrings.aboutVersionLine(container.currentVersion),
+                            text = SettingsStrings.aboutVersionLine(AppInfo.version),
                             style = BaimiaoType.bodySmall,
                             color = colors.ink,
                         )
@@ -702,6 +668,26 @@ fun SettingsScreen(
                             color = colors.inkMuted,
                         )
                     }
+                    Spacer(Modifier.height(10.dp))
+                    SettingsNavRow(
+                        title = SettingsStrings.aboutOpenTitle,
+                        description = SettingsStrings.aboutOpenDesc,
+                        onClick = onOpenAbout,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SettingsNavRow(
+                        title = SettingsStrings.privacyOpenTitle,
+                        description = SettingsStrings.privacyOpenDesc,
+                        onClick = onOpenPrivacy,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Hairline()
+                    Spacer(Modifier.height(12.dp))
+                    UpdateCheckSection(
+                        container = container,
+                        lastUpdateCheck = settings.lastUpdateCheck,
+                        onMessage = onMessage,
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -751,295 +737,4 @@ fun SettingsScreen(
             null -> Unit
         }
     }
-}
-
-@Composable
-private fun SettingsSection(
-    title: String,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val colors = BaimiaoTheme.colors
-    Column(modifier.fillMaxWidth().padding(top = 22.dp)) {
-        Text(
-            text = title,
-            style = BaimiaoType.labelMedium,
-            color = colors.inkMuted,
-            modifier = Modifier.semantics { heading() },
-        )
-        Spacer(Modifier.height(6.dp))
-        Hairline()
-        Spacer(Modifier.height(8.dp))
-        content()
-    }
-}
-
-@Composable
-private fun SettingChoiceBlock(
-    title: String,
-    description: String? = null,
-    options: @Composable () -> Unit,
-) {
-    val colors = BaimiaoTheme.colors
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(text = title, style = BaimiaoType.bodyLarge, color = colors.ink)
-        if (!description.isNullOrBlank()) {
-            Spacer(Modifier.height(2.dp))
-            Text(text = description, style = BaimiaoType.bodySmall, color = colors.inkMuted)
-        }
-        Spacer(Modifier.height(8.dp))
-        WrapRow(spacing = 8.dp) { options() }
-    }
-}
-
-@Composable
-private fun SettingActionBlock(
-    title: String,
-    description: String,
-    action: @Composable () -> Unit,
-) {
-    val colors = BaimiaoTheme.colors
-    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-        Text(text = title, style = BaimiaoType.bodyLarge, color = colors.ink)
-        Spacer(Modifier.height(2.dp))
-        Text(text = description, style = BaimiaoType.bodySmall, color = colors.inkMuted)
-        Spacer(Modifier.height(10.dp))
-        action()
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun WrapRow(
-    modifier: Modifier = Modifier,
-    spacing: Dp = 8.dp,
-    content: @Composable () -> Unit,
-) {
-    FlowRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(spacing),
-        verticalArrangement = Arrangement.spacedBy(spacing),
-    ) {
-        content()
-    }
-}
-
-@Composable
-private fun SettingSwitchRow(
-    title: String,
-    description: String?,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    enabled: Boolean = true,
-) {
-    val colors = BaimiaoTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(4.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(shape)
-            .border(
-                width = if (focused) 2.dp else 0.dp,
-                color = if (focused) colors.indigo else Color.Transparent,
-                shape = shape,
-            )
-            .toggleable(
-                value = checked,
-                interactionSource = interaction,
-                indication = null,
-                enabled = enabled,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
-            )
-            .padding(horizontal = 4.dp, vertical = 8.dp)
-            .semantics { contentDescription = "$title，${if (checked) "已开启" else "已关闭"}" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(text = title, style = BaimiaoType.bodyLarge, color = colors.ink)
-            if (!description.isNullOrBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(text = description, style = BaimiaoType.bodySmall, color = colors.inkMuted)
-            }
-        }
-        Spacer(Modifier.width(16.dp))
-        val trackShape = RoundedCornerShape(3.dp)
-        val thumbShape = RoundedCornerShape(2.dp)
-        Box(
-            modifier = Modifier
-                .width(36.dp)
-                .height(20.dp)
-                .clip(trackShape)
-                .background(if (checked) colors.indigo else colors.rule)
-                .border(
-                    width = 0.8.dp,
-                    color = if (checked) colors.indigo else colors.inkFaint.copy(alpha = 0.55f),
-                    shape = trackShape,
-                )
-                .padding(horizontal = 3.dp),
-            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
-        ) {
-            Box(
-                Modifier
-                    .size(14.dp)
-                    .clip(thumbShape)
-                    .background(if (checked) colors.onIndigo else colors.paperRaised)
-                    .border(
-                        width = if (checked) 0.dp else 0.8.dp,
-                        color = if (checked) Color.Transparent else colors.inkFaint.copy(alpha = 0.7f),
-                        shape = thumbShape,
-                    ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun BackgroundChoiceChip(
-    label: String,
-    swatch: Color,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = BaimiaoTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(3.dp)
-    Row(
-        modifier = Modifier
-            .heightIn(min = 36.dp)
-            .clip(shape)
-            .background(if (selected) colors.indigo else colors.paperRaised)
-            .border(
-                width = if (focused) 2.dp else 0.8.dp,
-                color = when {
-                    focused -> colors.seal
-                    selected -> colors.indigo
-                    else -> colors.rule
-                },
-                shape = shape,
-            )
-            .selectable(
-                selected = selected,
-                interactionSource = interaction,
-                indication = null,
-                enabled = true,
-                role = Role.RadioButton,
-                onClick = onClick,
-            )
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .semantics { if (selected) contentDescription = "$label，已选中" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(14.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(swatch)
-                .border(0.8.dp, colors.ink.copy(alpha = 0.35f), RoundedCornerShape(2.dp)),
-        )
-        Spacer(Modifier.width(7.dp))
-        Text(
-            text = label,
-            style = BaimiaoType.labelMedium,
-            color = if (selected) colors.onIndigo else colors.inkMuted,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun SourceCard(
-    source: ComicSource,
-    isDefault: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val colors = BaimiaoTheme.colors
-    val shape = RoundedCornerShape(4.dp)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.paperRaised)
-            .border(0.6.dp, colors.rule, shape)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text(text = source.name, style = BaimiaoType.titleLarge, color = colors.ink)
-                Spacer(Modifier.height(2.dp))
-                Text(text = source.description, style = BaimiaoType.bodySmall, color = colors.inkMuted)
-            }
-            if (isDefault) {
-                Spacer(Modifier.width(12.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(colors.indigoSoft)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = SettingsStrings.defaultSourceTag,
-                        style = BaimiaoType.labelSmall,
-                        color = colors.indigo,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        WrapRow(spacing = 6.dp) {
-            capabilityLabels(source.capabilities).forEach { label ->
-                CapabilityTag(label)
-            }
-        }
-        if (source.capabilities.sourceNote.isNotBlank()) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = source.capabilities.sourceNote,
-                style = BaimiaoType.bodySmall,
-                color = colors.inkMuted,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = source.websiteUrl,
-            style = BaimiaoType.labelSmall,
-            color = colors.inkFaint,
-        )
-    }
-}
-
-@Composable
-private fun CapabilityTag(text: String) {
-    val colors = BaimiaoTheme.colors
-    val shape = RoundedCornerShape(2.dp)
-    Box(
-        modifier = Modifier
-            .clip(shape)
-            .background(colors.paper)
-            .border(0.6.dp, colors.rule, shape)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
-    ) {
-        Text(
-            text = text,
-            style = BaimiaoType.labelSmall,
-            color = colors.inkMuted,
-            maxLines = 1,
-        )
-    }
-}
-
-private fun capabilityLabels(capabilities: SourceCapabilities): List<String> = buildList {
-    add(if (capabilities.supportsLatest) SettingsStrings.capLatest else SettingsStrings.capPopular)
-    add(SettingsStrings.capSearch)
-    if (capabilities.supportsSort) add(SettingsStrings.capSort)
-    if (capabilities.supportsStatusFilter) add(SettingsStrings.capStatus)
-    if (capabilities.supportsTagFilter) add(SettingsStrings.capTag)
-    if (capabilities.supportsMultiTagFilter) add(SettingsStrings.capMultiTag)
-    if (capabilities.supportsDataSaver) add(SettingsStrings.capDataSaver)
-    if (capabilities.supportsDownload) add(SettingsStrings.capDownload)
 }

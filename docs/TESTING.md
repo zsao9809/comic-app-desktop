@@ -1,26 +1,51 @@
 # 测试与验证
 
-本项目不在本地执行 Gradle 构建，全部测试与打包在 GitHub Actions `windows-latest` 上运行（见 `.github/workflows/windows.yml`）。
+本项目不在本地执行 Gradle 构建，全部测试与打包在 GitHub Actions `windows-latest` 上运行（见 `.github/workflows/windows.yml` 与 `.github/workflows/live-smoke.yml`）。
 
-## 自动化测试矩阵
+## 双版本测试流
 
-| 范围 | 测试文件（`src/test/kotlin/com/baimiao/desktop/`） | 覆盖要点 |
+| 阶段 | 命令 | 说明 |
 | --- | --- | --- |
-| 来源解析 | `data/source/DongmanParserTest.kt`、`MangaDexMapperTest.kt` | 咚漫搜索 JSON / 榜单 / 详情 / viewer 的夹具解析；MangaDex 标题优先级、描述清洗、标签过滤与中文化、章节标题回退、@Home 夹具 |
-| 来源行为 | `data/source/DongmanSourceTest.kt`、`MangaDexSourceTest.kt`、`SourceRateLimiterTest.kt` | MockWebServer 验证端点/请求头/参数/分页 offset/缓存 TTL/清缓存防旧请求回填/取消及时；MangaDex 安全过滤参数、章节过滤、data-saver 回退、429 Retry-After、404/408/503、坏 JSON；单调时钟限流与可取消等待 |
-| 模型与分页 | `core/model/ChapterOrderingTest.kt` | 章节去重优先级、小数话数排序、无编号章节尾部、显示标题去重、分页 `hasMore/total/nextOffset`、客户端过滤后 offset 一致 |
-| 数据库与仓库 | `data/db/AppDatabaseTest.kt`、`LibraryRepositoryTest.kt` | schema 版本与重开持久化、未来版本拒绝、事务回滚、书架增删/重复加入/排序/过滤、进度完成粘性/历史保护/旧时间戳不覆盖、单章已读/未读、历史隐藏/删除/清空、搜索历史去重置顶/20 条/删清、缓存、快照 |
-| 备份 | `data/backup/BackupServiceTest.kt` | 导出导入往返（设置 + 书架 + 历史 + 进度 + 搜索历史 + 缓存）、文件原子导出、损坏/缺字段/未来版本备份不修改现有数据 |
-| 下载与防休眠 | `data/download/DownloadStoreTest.kt`、`DownloadManagerTest.kt`、`DownloadManagerFakeDownloaderTest.kt`、`core/power/KeepAwakeControllerTest.kt` | 状态机 CAS、暂停不被 worker 写回、失败重试续传、并发数实时生效、启动恢复、`.part` 清理、离线本地页解析、取消及时、Windows 防休眠幂等与异常降级 |
-| 阅读器逻辑 | `core/reader/ZoomMathTest.kt`、`SeekBarMathTest.kt`、`ReaderEntriesTest.kt`、`ProgressCoordinatorTest.kt`、`WindowGeometryTest.kt`、`ui/screens/reader/ReaderInteractionMathTest.kt` | 缩放焦点/边界/插值、双击 200ms 目标；进度条实时预览/逐页吸附/松手提交/pending 保持与清理/稳定 `chapterId+pageIndex`/代次令牌；跨话条目与分隔页、裁剪窗口、下一话 2 图预取与横向 0–4 预取、进度合并/单飞/flush/错误回调；窗口坐标钳制；点击区域 LTR/RTL/缩放映射与预取阈值 |
+| Release | `./gradlew --no-daemon --stacktrace test` | 默认源码集 `src/main` + `src/test`；`test-summary.py --label "Release edition"` 输出摘要 |
+| Release 打包与隔离 | `./gradlew createReleaseDistributable packageReleaseDistributionForCurrentOS` → `verify-edition-isolation.ps1 -Edition release` → `package-windows.ps1 -Edition release` | 产出正式版资产并扫描 JAR 断言无预览类/端点/ServiceLoader/`jmimg://` |
+| Preview | `./gradlew --no-daemon --stacktrace clean test -Pbaimiao.edition=preview` | 额外编译 `src/preview` 与 `src/previewTest`；`test-summary.py --include-preview --label "Preview edition"` |
+| Preview 打包与隔离 | 构建/打包 `-Pbaimiao.edition=preview` → `verify-edition-isolation.ps1 -Edition preview` → `package-windows.ps1 -Edition preview` | 断言预览 provider/类存在，追加预览资产并刷新 `SHA256SUMS.txt` |
+| 线上冒烟（可选） | `BAIMIAO_LIVE_SMOKE=1 ./gradlew test --tests "com.baimiao.desktop.live.OfficialSourcesLiveSmokeTest"` | 仅在 `live-smoke.yml` 每日/手动触发；普通 CI 中 `assumeTrue` 跳过 |
+
+CI 还会运行脚本校验 `dist/SHA256SUMS.txt` 与实际文件一致，并尽力执行 `actions/attest@v4`（`continue-on-error`，私有仓库可能不支持）。
+
+## 自动化测试矩阵（Release 源码集，`src/test/kotlin/com/baimiao/desktop/`）
+
+| 范围 | 测试文件 | 覆盖要点 |
+| --- | --- | --- |
+| 来源解析/行为 | `data/source/DongmanParserTest.kt`、`MangaDexMapperTest.kt`、`DongmanSourceTest.kt`、`MangaDexSourceTest.kt`、`SourceRateLimiterTest.kt` | 咚漫搜索 JSON/榜单/详情/viewer 夹具、分页 offset、缓存 TTL/epoch、HTTP 错误映射；MangaDex 安全过滤、章节过滤、@Home 省流、429/404/408/503、坏 JSON；单调时钟限流与取消 |
+| 来源注册/诊断/测速 | `data/source/SourceRegistryEditionTest.kt`、`SourceDiagnosticsTest.kt`、`SourceSpeedTesterTest.kt` | Release 只注册两个官方源且忽略 provider；Preview package ServiceLoader、注册全部 5 个预览源、JM 成人/无下载/可重置网络属性、漫画社 CDN Referer；官方与预览诊断端点元数据；测速 200/4xx/5xx/超时/失败映射、不等待慢 body、取消及时 |
+| 模型/分页/文本 | `core/model/ChapterOrderingTest.kt`、`core/TextSearchTest.kt`、`core/WindowLifecycleTest.kt` | 章节去重/排序、分页 offset；选区文本与搜索高亮纯逻辑；有活动下载且托盘可用且非退出时才隐藏到托盘 |
+| 设置 | `data/settings/SettingsTest.kt` | 默认值（亮度 -1、章节 7、Wi-Fi-only true、引导未完成）；亮度归一；条数/并发边界；默认源白名单按版本与成人确认；设置字段持久化与旧 JSON 兼容；损坏 JSON 回落 |
+| 数据库/仓库/服务 | `data/db/AppDatabaseTest.kt`、`LibraryRepositoryTest.kt`、`ReadingStatsTest.kt`、`data/backup/BackupServiceTest.kt` | schema 版本与重开、事务回滚、书架/历史/进度完成粘性/单章与批量已读；阅读统计本周一边界/活跃天数/本地时区；备份往返与损坏数据不破坏原数据 |
+| 更新检查 | `data/update/UpdateCheckerTest.kt` | 请求路径/header/UA、版本比较（preview 基础版本、段数值）、404 可读降级、非 2xx 不泄露响应 body、坏 JSON/缺字段、取消及时 |
+| 下载 | `data/download/DownloadStoreTest.kt`、`DownloadManagerTest.kt`、`DownloadManagerFakeDownloaderTest.kt`、`DownloadNetworkPolicyTest.kt`、`DownloadSpaceTest.kt`、`DownloadRetryTest.kt`、`DownloadHeadersTest.kt`、`ImageSignatureTest.kt`、`WindowsNetworkCostTest.kt`、`core/power/KeepAwakeControllerTest.kt` | SQL CAS 状态机与 QUEUED→FAILED；暂停/取消不写回；并发实时生效；启动恢复/.part 清理；计量网络阻塞排队、设置关闭立即放行、活动任务不被打断；32 MB 入队与按页数/每页空间预检、磁盘异常不重试；魔数识别与扩展名、非图片拒绝且清理；指数退避与可重试/不可重试分类；每页独立预算与退避中取消；额外图片请求头叠加与覆盖；Windows 计费位判定；防休眠幂等与降级 |
+| 阅读器逻辑 | `core/reader/ZoomMathTest.kt`、`SeekBarMathTest.kt`、`ReaderEntriesTest.kt`、`ProgressCoordinatorTest.kt`、`WindowGeometryTest.kt`、`ui/screens/reader/ReaderInteractionMathTest.kt` | 缩放焦点/边界/双击 200ms；进度条预览/吸附/pending/代次令牌；跨话条目/裁剪窗口/下一话预取/上一话纵向预加载与横向边界；亮度遮罩曲线与滑杆标签；滑动/滚动翻页 LTR/RTL 镜像；捏合锚点/平移/边界；目录过滤；进度合并/单飞/flush/错误回调；窗口坐标钳制 |
+| UI 自动化 | `ui/UiSmokeTest.kt` | Compose Desktop offscreen `runComposeUiTest`：芯片选择语义、禁用按钮不触发、确认弹窗确认/取消、Esc 关闭确认弹窗、连续点击计数 |
+| 线上冒烟 | `live/OfficialSourcesLiveSmokeTest.kt` | 默认跳过；`BAIMIAO_LIVE_SMOKE=1` 时访问真实咚漫/MangaDex，取榜单/最新/章节/首图并校验图片可访问 |
+
+## 预览源码集测试（`src/previewTest/kotlin/com/baimiao/desktop/preview/`，仅 `-Pbaimiao.edition=preview` 编译）
+
+| 范围 | 测试文件 | 覆盖要点 |
+| --- | --- | --- |
+| 预览源解析 | `sources/ManhuasheParserTest.kt`、`ZaimanhuaParserTest.kt`、`CopyMangaParserTest.kt` | 页面/API 夹具解析、URL 归一化、章节/图片列表边界 |
+| 预览源行为 | `sources/ManhuasheSourceTest.kt`、`ZaimanhuaSourceTest.kt`、`CopyMangaSourceTest.kt`、`sources/PreviewImageHeadersTest.kt` | MockWebServer 请求/搜索/标签/章节/页、Referer/UA/错误映射、缓存与清缓存、5um.net Referer 注入 |
+| 演示书库 | `demo/DemoSourceTest.kt` | 离线原创虚构数据、分页/筛选/章节/页面、无网络与 `demoimg://` 资源、12 张 WebP 存在 |
+| JM 核心 | `jm/JmCoreCryptoTest.kt`、`JmCoreQueryTest.kt`、`JmCoreImageUrlTest.kt`、`JmCoreMapperTest.kt`、`JmCoreStripRulesTest.kt`、`JmCoreRateLimiterTest.kt`、`JmCoreDomainManagerTest.kt`、`JmCoreApiTest.kt`、`JmCoreSourceTest.kt` | 请求签名/AES 加解密、查询参数、条带规则、图片 URL/域名候选、映射、限流与超时、域名健康度持久化/排序/冷却/发现、API 错误与 cookie 隔离、来源能力/无下载/重置网络 |
+| JM 图片 | `jm/PreviewJmImageCodecTest.kt`、`PreviewJmImageDownloaderTest.kt`、`PreviewJmImageFetcherTest.kt`、`image/PreviewImageLoaderTest.kt` | 条带重排解码（真实小图夹具）、失败转移/Cookie 与请求头隔离、Coil fetcher 工厂注册顺序与 `jmimg://`/`demoimg://`/http 路由 |
 
 ## 结果同步
 
 `scripts/test-summary.py` 在每次 CI 中：
 
-1. 统计 `src/test/kotlin` 中声明的 `@Test` 数量与测试类数（按来源/阅读器/下载/存储/模型分区）；
+1. 统计对应源码集（Release 只 `src/test`；Preview 加 `src/previewTest`）声明的 `@Test` 数量、测试类数与分区；
 2. 解析 JUnit XML（`build/test-results/test/TEST-*.xml`）得到实际执行数、失败、错误、跳过数；
-3. 写入 GitHub Actions Step Summary 与 `build/test-summary.md`（随 `test-report` artifact 上传）。
+3. 写入 GitHub Actions Step Summary 与 `ci-artifacts/test-summary-{release,preview}.md`，并尽力上传 `test-report` artifact。
 
 因此不要手写“最新测试数量”到文档中；以最近一次 [Actions](https://github.com/zsao9809/comic-app-desktop/actions) 的 `Test summary` 为准。
 
@@ -28,15 +53,19 @@
 
 每次推送 `main` 或发布标签时，CI 必须通过：
 
-- `./gradlew test` 全部通过；
-- `./gradlew createReleaseDistributable packageReleaseDistributionForCurrentOS` 产出 app-image、MSI、EXE；
-- `scripts/package-windows.ps1` 找到安装包与便携 zip，生成文件名匹配的 `SHA256SUMS.txt`；
-- artifact `baimiao-desktop-windows-x64` 可下载且包含 `SHA256SUMS.txt`、`*.msi`、`*.exe`、`*-portable.zip`。
+- Release 与 Preview 两套 `test` 全部通过，测试摘要无失败/错误；
+- 两套发行构建生成 app-image、MSI、EXE，`package-windows.ps1` 产出 6 个版本化资产 + SBOM + 一致的 `SHA256SUMS.txt`；
+- `verify-edition-isolation.ps1 -Edition release` 无违规且无预览类/服务文件；`-Edition preview` 确认预览 provider 与类存在；
+- tag 触发的 Release 包含正式版与预览版的 `{msi,exe,portable.zip}`、`Baimiao-windows-x64-sbom.spdx.json` 与 `SHA256SUMS.txt`，GitHub 资产摘要与 `SHA256SUMS.txt` 一致；
+- 旧版本标签（如 `v0.1.0`）及资产保持不变。
 
 ## 未自动化 / 手工验证建议
 
-- Windows 10/11 实机安装 MSI/EXE、开始菜单快捷方式与升级安装（`upgradeUuid` 固定）。
-- 多显示器不同 DPI 下的窗口位置/大小恢复（窗口坐标钳制纯函数已测）。
-- 真实咚漫 / MangaDex 网络下的首屏、搜索、阅读与下载（CI 使用 MockWebServer 夹具，不依赖外网可用性）。
-- 触摸板双指缩放、Windows 高对比度/NVDA 读屏完整走查。
-- Baimiao Serif 字体在 jpackage 运行时中的渲染效果。
+- Windows 10/11 实机安装正式版与预览版 MSI/EXE、开始菜单快捷方式、两版本并存/独立升级（`upgradeUuid` 独立）。
+- 多显示器不同 DPI 下的窗口位置/大小恢复与最小窗口 960×640 布局走查。
+- 真实咚漫 / MangaDex / 预览源网络下的首屏、搜索、阅读与下载；`live-smoke.yml` 仅覆盖两个官方源，预览源受第三方站点变化影响不做定时线上断言。
+- Windows 真实计费网络切换（Wi-Fi 设为按流量计费 / 蜂窝热点）下仅 Wi-Fi 下载阻塞与恢复；托盘图标、关窗隐藏、后台完成/失败通知、托盘退出。
+- 托盘不可用/无头环境安全退出路径。
+- 触摸屏多指捏合、触控板横向翻页、Windows 高对比度/NVDA 读屏完整走查；offscreen UI 测试只覆盖基础组件交互与弹窗。
+- SMTP/代理环境下的更新检查 404 降级文案与“打开发布页”；Authenticode/SmartScreen 提示为已知外部限制。
+- Baimiao Serif 字体在 jpackage 运行时中的渲染效果；JMComic 图片条带重排在真实 CDN 数据上的表现（测试使用夹具）。

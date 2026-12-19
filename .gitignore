@@ -3,6 +3,7 @@
 build/
 out/
 dist/
+ci-artifacts/
 *.iml
 .idea/
 local.properties

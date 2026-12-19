@@ -1,0 +1,193 @@
+package com.baimiao.desktop.ui.screens.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.baimiao.desktop.AppContainer
+import com.baimiao.desktop.core.AppInfo
+import com.baimiao.desktop.ui.components.BaimiaoButton
+import com.baimiao.desktop.ui.components.FoldedLineMark
+import com.baimiao.desktop.ui.components.Hairline
+import com.baimiao.desktop.ui.theme.BaimiaoSerif
+import com.baimiao.desktop.ui.theme.BaimiaoTheme
+import com.baimiao.desktop.ui.theme.BaimiaoType
+
+internal object AboutStrings {
+    const val title = "关于白描"
+    const val brand = "白描"
+    const val previewStamp = "预览版"
+    const val previewNote = "预览版包含非官方预览源，仅供个人调试，正式版不包含。"
+    const val openPrivacy = "查看隐私与许可"
+    const val sectionApp = "关于这本应用"
+    const val sectionContent = "内容与版权"
+    const val sectionPrivacy = "隐私"
+    const val sectionOss = "开源与致谢"
+
+    const val appBody =
+        "白描是一个安静、本地优先的中文漫画阅读器。它把发现、追更、下载和沉浸阅读收进一本足够简单的书里。没有账号，没有广告，没有社交信息流。"
+
+    const val contentRelease =
+        "正式版仅内置两个官方公开内容源：默认内容源咚漫只读取官网公开的免费章节，不绕过登录、付费或地区限制；可选内容源 MangaDex 通过公开 API 读取中文与繁体中文漫画，仅展示安全内容分级。" +
+            "白描不托管漫画，也不绕过任何付费或登录限制。作品与汉化内容归原作者、出版方与汉化组所有，请在条件允许时支持正版。"
+
+    const val ossBody =
+        "使用 Kotlin、Compose Multiplatform、Coil、OkHttp、Jsoup、sqlite-jdbc 与 JNA 构建。界面使用 Baimiao Serif 品牌字体（基于 Noto Serif SC 子集，遵循 SIL OFL 1.1）。完整第三方声明与字体许可文本见「隐私与许可」页。"
+
+    fun versionLine(): String = "版本 ${AppInfo.version} · ${AppInfo.edition.label}"
+
+    fun contentPreview(names: String): String =
+        "当前为预览版：除咚漫与 MangaDex 两个官方内容源外，还注册了预览内容源（$names），其中包含非官方聚合源、成人内容源与原创演示书库，仅在预览构建中提供，仅供个人调试，正式版不包含也不打包。" +
+            "JMComic 为成人内容源，首次选择前需确认已成年并了解内容分级，确认前不显示其外部网站链接；演示书库的画作与故事均为原创虚构内容。" +
+            "白描不托管漫画，也不提供任何绕过付费或登录限制的能力。作品与汉化内容归原作者、出版方与汉化组所有，请在条件允许时支持正版。"
+
+    fun privacyBody(rootPath: String): String =
+        "你的书架、阅读进度、搜索记录、偏好设置与离线下载只保存在本机数据目录：\n$rootPath\n" +
+            "应用不创建账号、不接入遥测或广告，也不会上传阅读数据。加载网络图片与内容时，请求只会直接发送到你选择的内容源及其图片 CDN，搜索时还会发送搜索词。" +
+            "在线图片进入最多 256 MB 的本地缓存，可在设置中清除；支持导出与导入本地 JSON 备份，但不包含离线图片文件。"
+}
+
+@Composable
+fun AboutScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+    onMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = BaimiaoTheme.colors
+    val settings by container.settingsStore.state.collectAsState()
+    val previewNames = container.sources.previewSources.joinToString("、") { it.name }
+        .ifBlank { "漫画社、再漫画、拷贝漫画、JMComic、演示书库" }
+    val contentBody = if (AppInfo.isPreview) {
+        AboutStrings.contentPreview(previewNames)
+    } else {
+        AboutStrings.contentRelease
+    }
+
+    SettingsSubpage(
+        title = AboutStrings.title,
+        onBack = onBack,
+        modifier = modifier.testTag("about_screen"),
+        maxWidth = 860.dp,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(24.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = AboutStrings.brand,
+                style = BaimiaoType.displayMedium,
+                color = colors.ink,
+            )
+            Spacer(Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.seal),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "白",
+                    color = colors.onIndigo,
+                    fontFamily = BaimiaoSerif,
+                    fontSize = 14.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = AboutStrings.versionLine(),
+            style = BaimiaoType.labelMedium,
+            color = colors.inkMuted,
+        )
+        if (AppInfo.isPreview) {
+            Spacer(Modifier.height(12.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                SealStamp(AboutStrings.previewStamp)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = AboutStrings.previewNote,
+                    style = BaimiaoType.bodySmall,
+                    color = colors.inkMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(max = 460.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        BaimiaoButton(
+            text = AboutStrings.openPrivacy,
+            onClick = onOpenPrivacy,
+            primary = false,
+            minHeight = 40.dp,
+            modifier = Modifier.testTag("about_privacy"),
+        )
+        Spacer(Modifier.height(20.dp))
+        FoldedLineMark()
+        Spacer(Modifier.height(18.dp))
+
+        AboutSection(title = AboutStrings.sectionApp, body = AboutStrings.appBody)
+        AboutSection(title = AboutStrings.sectionContent, body = contentBody)
+        AboutSection(
+            title = AboutStrings.sectionPrivacy,
+            body = AboutStrings.privacyBody(container.paths.root.toString()),
+        )
+        AboutSection(title = AboutStrings.sectionOss, body = AboutStrings.ossBody)
+
+        Hairline()
+        Spacer(Modifier.height(18.dp))
+        UpdateCheckSection(
+            container = container,
+            lastUpdateCheck = settings.lastUpdateCheck,
+            onMessage = onMessage,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@Composable
+private fun AboutSection(title: String, body: String) {
+    val colors = BaimiaoTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 22.dp),
+    ) {
+        Text(
+            text = title,
+            style = BaimiaoType.titleLarge,
+            color = colors.ink,
+            modifier = Modifier.semantics { heading() },
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = body,
+            style = BaimiaoType.bodyMedium,
+            color = colors.inkMuted,
+        )
+    }
+}

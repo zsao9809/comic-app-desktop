@@ -12,6 +12,24 @@ group = "com.baimiao"
 version = providers.gradleProperty("baimiao.version").get()
 
 val appVersion = version.toString()
+val appEdition = providers.gradleProperty("baimiao.edition").getOrElse("release").trim().lowercase()
+require(appEdition == "release" || appEdition == "preview") {
+    "baimiao.edition must be 'release' or 'preview', got '$appEdition'"
+}
+val displayVersion = if (appEdition == "preview") "$appVersion-preview" else appVersion
+
+// Preview-only sources live in src/preview and are compiled/packaged only for explicit preview builds.
+// Release builds never add these source directories, classes, resources or provider implementations.
+if (appEdition == "preview") {
+    kotlin.sourceSets.named("main") {
+        kotlin.srcDir("src/preview/kotlin")
+        resources.srcDir("src/preview/resources")
+    }
+    kotlin.sourceSets.named("test") {
+        kotlin.srcDir("src/previewTest/kotlin")
+        resources.srcDir("src/previewTest/resources")
+    }
+}
 
 dependencies {
     implementation(compose.desktop.currentOs)
@@ -31,10 +49,12 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.2.0")
 
     implementation("net.java.dev.jna:jna:5.17.0")
+    implementation("net.java.dev.jna:jna-platform:5.17.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation(compose.desktop.uiTestJUnit4)
 }
 
 kotlin {
@@ -50,7 +70,11 @@ java {
 
 tasks.processResources {
     filesMatching("app.properties") {
-        expand("version" to appVersion)
+        expand(
+            "version" to appVersion,
+            "displayVersion" to displayVersion,
+            "edition" to appEdition,
+        )
     }
 }
 
@@ -78,11 +102,15 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
-            packageName = "Baimiao"
+            packageName = if (appEdition == "preview") "BaimiaoPreview" else "Baimiao"
             packageVersion = appVersion
             // WiX MSI/EXE databases use code page 1252: installer metadata must stay ASCII.
             // The in-app UI and all user-facing copy remain Chinese.
-            description = "Baimiao - a quiet, local-first comic reader for Windows"
+            description = if (appEdition == "preview") {
+                "Baimiao Preview - local-first comic reader with preview sources"
+            } else {
+                "Baimiao - a quiet, local-first comic reader for Windows"
+            }
             vendor = "Baimiao"
             copyright = "Copyright (c) 2026 Baimiao contributors. Personal local reading only."
             licenseFile.set(project.file("LICENSE"))
@@ -98,11 +126,15 @@ compose.desktop {
             )
 
             windows {
-                menuGroup = "Baimiao"
+                menuGroup = if (appEdition == "preview") "Baimiao Preview" else "Baimiao"
                 shortcut = true
                 perUserInstall = true
                 dirChooser = true
-                upgradeUuid = "3d7d6b2f-8e8e-4d7e-9c6e-5a6b7c8d9e0f"
+                upgradeUuid = if (appEdition == "preview") {
+                    "6f2c1b90-4a63-4d8e-9b51-2c7e8f0a1b3d"
+                } else {
+                    "3d7d6b2f-8e8e-4d7e-9c6e-5a6b7c8d9e0f"
+                }
                 // The .ico is supplied when present in src/main/resources.
                 val ico = project.file("src/main/resources/icon.ico")
                 if (ico.exists()) {

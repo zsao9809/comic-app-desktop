@@ -26,6 +26,40 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.stream.Collectors
 
+const val TEST_FREE_SPACE_BYTES: Long = 512L * 1024L * 1024L
+const val TEST_MIB: Long = 1024L * 1024L
+
+private fun withImageHeader(header: ByteArray, payload: String): ByteArray {
+    val paddedHeader = if (header.size >= 12) header else header + ByteArray(12 - header.size)
+    return paddedHeader + payload.toByteArray(Charsets.UTF_8)
+}
+
+fun validJpegBytes(payload: String = "jpeg"): ByteArray =
+    withImageHeader(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()), payload)
+
+fun validPngBytes(payload: String = "png"): ByteArray =
+    withImageHeader(
+        byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A),
+        payload,
+    )
+
+fun validGifBytes(payload: String = "gif"): ByteArray =
+    withImageHeader("GIF89a".toByteArray(Charsets.US_ASCII), payload)
+
+fun validWebpBytes(payload: String = "webp"): ByteArray {
+    val header = ByteArray(12)
+    "RIFF".toByteArray(Charsets.US_ASCII).copyInto(header, 0)
+    "WEBP".toByteArray(Charsets.US_ASCII).copyInto(header, 8)
+    return withImageHeader(header, payload)
+}
+
+fun validAvifBytes(payload: String = "avif"): ByteArray {
+    val header = byteArrayOf(0, 0, 0, 0x1C) +
+        "ftyp".toByteArray(Charsets.US_ASCII) +
+        "avif".toByteArray(Charsets.US_ASCII)
+    return withImageHeader(header, payload)
+}
+
 class FakeComicSource(
     override val id: String = "test",
     override val name: String = "Test Source",
@@ -55,6 +89,13 @@ class FakeComicSource(
         pageRequests.add(chapterId to dataSaver)
         return pagesHandler(chapterId, dataSaver)
     }
+}
+
+class FakeNetworkPolicy(initialUnmetered: Boolean = true) : DownloadNetworkPolicy {
+    @Volatile
+    var unmetered: Boolean = initialUnmetered
+
+    override fun isUnmetered(): Boolean = unmetered
 }
 
 fun testComic(
@@ -112,9 +153,21 @@ fun listPartFiles(root: Path): List<Path> {
     }
 }
 
+fun listAllFiles(root: Path): List<Path> {
+    if (!Files.isDirectory(root)) return emptyList()
+    val stream = Files.walk(root)
+    try {
+        return stream
+            .filter { Files.isRegularFile(it) }
+            .collect(Collectors.toList<Path>())
+    } finally {
+        stream.close()
+    }
+}
+
 /**
  * Fake downloader whose downloads block on a gate until released, for deterministic concurrency tests.
- * It creates a `.part` file before blocking (to verify cleanup) and writes the final file after release.
+ * It creates a `.part` file before blocking (to verify cleanup) and writes a valid final image after release.
  */
 class GatedPageDownloader : PageDownloader {
     private val lock = Any()
@@ -156,10 +209,42 @@ class GatedPageDownloader : PageDownloader {
                 waiting.remove(gate)
             }
         }
-        val bytes = "image:$imageUrl".toByteArray(Charsets.UTF_8)
-        val finalFile = directory.resolve("$baseName.bin")
+        val bytes = validJpegBytes("image:$imageUrl")
+        val finalFile = directory.resolve("$baseName.jpg")
         Files.write(finalFile, bytes)
         Files.deleteIfExists(partFile)
+        return DownloadedPage(finalFile, bytes.size.toLong())
+    }
+}
+
+/**
+ * Scriptable fake downloader. [behavior] can throw or return a custom [DownloadedPage]; returning null
+ * falls back to writing a valid JPEG for that URL/attempt. Attempt counts are tracked per URL.
+ */
+class RecordingPageDownloader(
+    var behavior: (imageUrl: String, attempt: Int, directory: Path, baseName: String) -> DownloadedPage? =
+        { _, _, _, _ -> null },
+) : PageDownloader {
+    private val lock = Any()
+    private val attempts = mutableMapOf<String, Int>()
+    val startedUrls = CopyOnWriteArrayList<String>()
+
+    val attemptsByUrl: Map<String, Int> get() = synchronized(lock) { attempts.toMap() }
+    val totalAttempts: Int get() = synchronized(lock) { attempts.values.sum() }
+
+    override suspend fun download(imageUrl: String, directory: Path, baseName: String): DownloadedPage {
+        val attempt = synchronized(lock) {
+            val next = (attempts[imageUrl] ?: 0) + 1
+            attempts[imageUrl] = next
+            next
+        }
+        startedUrls += imageUrl
+        val custom = behavior(imageUrl, attempt, directory, baseName)
+        if (custom != null) return custom
+        Files.createDirectories(directory)
+        val bytes = validJpegBytes("download:$imageUrl#$attempt")
+        val finalFile = directory.resolve("$baseName.jpg")
+        Files.write(finalFile, bytes)
         return DownloadedPage(finalFile, bytes.size.toLong())
     }
 }
@@ -170,6 +255,11 @@ class TestEnv(
     concurrency: Int = 2,
     downloader: PageDownloader? = null,
     sourcesOverride: Map<String, ComicSource>? = null,
+    networkPolicy: DownloadNetworkPolicy = AlwaysUnmeteredPolicy,
+    freeSpaceProvider: () -> Long = { TEST_FREE_SPACE_BYTES },
+    retryPolicy: DownloadRetryPolicy = DownloadRetryPolicy(delay = { _ -> }),
+    extraImageHeaders: (String) -> Map<String, String> = { emptyMap() },
+    networkPollIntervalMs: Long = 25L,
 ) : AutoCloseable {
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -192,26 +282,20 @@ class TestEnv(
         }
         store = DownloadStore(paths.downloadsDatabaseFile)
         val sourceMap: Map<String, ComicSource> = sourcesOverride ?: mapOf(source.id to source)
-        manager = if (downloader != null) {
-            DownloadManager(
-                scope = scope,
-                store = store,
-                sources = sourceMap,
-                settingsStore = settings,
-                paths = paths,
-                httpClient = httpClient,
-                downloader = downloader,
-            )
-        } else {
-            DownloadManager(
-                scope = scope,
-                store = store,
-                sources = sourceMap,
-                settingsStore = settings,
-                paths = paths,
-                httpClient = httpClient,
-            )
-        }
+        manager = DownloadManager(
+            scope = scope,
+            store = store,
+            sources = sourceMap,
+            settingsStore = settings,
+            paths = paths,
+            httpClient = httpClient,
+            downloader = downloader,
+            networkPolicy = networkPolicy,
+            freeSpaceProvider = freeSpaceProvider,
+            retryPolicy = retryPolicy,
+            extraImageHeaders = extraImageHeaders,
+            networkPollIntervalMs = networkPollIntervalMs,
+        )
     }
 
     override fun close() {

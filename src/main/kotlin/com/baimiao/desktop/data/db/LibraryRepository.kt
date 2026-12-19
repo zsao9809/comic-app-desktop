@@ -10,6 +10,10 @@ import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.Types
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 private val dbJson = Json {
@@ -440,57 +444,138 @@ class LibraryRepository(
         require(comic.id.isNotBlank()) { "comic.id 不能为空" }
         if (chapter.id.isBlank()) return
         database.transaction { conn ->
+            applyChapterReadState(conn, comic, chapter, read, clock())
+        }
+    }
+
+    /**
+     * 批量标记章节已读/未读（单事务，逐章语义与 [markChapterRead] 完全一致）。
+     *
+     * 空白 chapterId 忽略，重复 chapter.id 去重；不创建或重排阅读历史。
+     */
+    suspend fun markChaptersRead(comic: Comic, chapters: List<Chapter>, read: Boolean) {
+        require(comic.sourceId.isNotBlank()) { "comic.sourceId 不能为空" }
+        require(comic.id.isNotBlank()) { "comic.id 不能为空" }
+        val targets = chapters.filter { it.id.isNotBlank() }.distinctBy { it.id }
+        if (targets.isEmpty()) return
+        database.transaction { conn ->
             val now = clock()
-            val existing = selectProgressRow(conn, comic.sourceId, chapter.id)
-            if (read) {
-                val pageCount = if (chapter.pageCount > 0) {
-                    maxOf(chapter.pageCount, existing?.pageCount ?: 0)
-                } else {
-                    existing?.pageCount ?: 0
-                }
-                val pageIndex = if (pageCount > 0) {
-                    maxOf(existing?.pageIndex ?: 0, pageCount - 1)
-                } else {
-                    existing?.pageIndex ?: 0
-                }
+            for (chapter in targets) {
+                applyChapterReadState(conn, comic, chapter, read, now)
+            }
+        }
+    }
+
+    /** [markChaptersRead] 的语义别名，便于“全选已读/未读”UI 调用。 */
+    suspend fun markAllChaptersRead(comic: Comic, chapters: List<Chapter>, read: Boolean) =
+        markChaptersRead(comic, chapters, read)
+
+    private fun applyChapterReadState(
+        conn: Connection,
+        comic: Comic,
+        chapter: Chapter,
+        read: Boolean,
+        now: Long,
+    ) {
+        val existing = selectProgressRow(conn, comic.sourceId, chapter.id)
+        if (read) {
+            val pageCount = if (chapter.pageCount > 0) {
+                maxOf(chapter.pageCount, existing?.pageCount ?: 0)
+            } else {
+                existing?.pageCount ?: 0
+            }
+            val pageIndex = if (pageCount > 0) {
+                maxOf(existing?.pageIndex ?: 0, pageCount - 1)
+            } else {
+                existing?.pageIndex ?: 0
+            }
+            upsertProgressRow(
+                conn,
+                ChapterProgress(
+                    sourceId = comic.sourceId,
+                    chapterId = chapter.id,
+                    mangaId = comic.id,
+                    pageIndex = pageIndex,
+                    pageCount = pageCount,
+                    verticalOffset = existing?.verticalOffset ?: 0,
+                    completed = true,
+                    markedRead = true,
+                    updatedAt = now,
+                ),
+            )
+        } else {
+            if (existing != null) {
                 upsertProgressRow(
                     conn,
-                    ChapterProgress(
-                        sourceId = comic.sourceId,
-                        chapterId = chapter.id,
+                    existing.copy(
                         mangaId = comic.id,
-                        pageIndex = pageIndex,
-                        pageCount = pageCount,
-                        verticalOffset = existing?.verticalOffset ?: 0,
-                        completed = true,
-                        markedRead = true,
+                        pageIndex = 0,
+                        verticalOffset = 0,
+                        completed = false,
+                        markedRead = false,
                         updatedAt = now,
                     ),
                 )
-            } else {
-                if (existing != null) {
-                    upsertProgressRow(
-                        conn,
-                        existing.copy(
-                            mangaId = comic.id,
-                            pageIndex = 0,
-                            verticalOffset = 0,
-                            completed = false,
-                            markedRead = false,
-                            updatedAt = now,
-                        ),
-                    )
-                }
-                conn.prepareStatement(
-                    "UPDATE reading_history SET page_index = 0, vertical_offset = 0 " +
-                        "WHERE source_id = ? AND manga_id = ? AND chapter_id = ?",
-                ).use { st ->
-                    st.setString(1, comic.sourceId)
-                    st.setString(2, comic.id)
-                    st.setString(3, chapter.id)
-                    st.executeUpdate()
+            }
+            conn.prepareStatement(
+                "UPDATE reading_history SET page_index = 0, vertical_offset = 0 " +
+                    "WHERE source_id = ? AND manga_id = ? AND chapter_id = ?",
+            ).use { st ->
+                st.setString(1, comic.sourceId)
+                st.setString(2, comic.id)
+                st.setString(3, chapter.id)
+                st.executeUpdate()
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // 阅读统计
+    // ---------------------------------------------------------------------
+
+    /**
+     * 阅读统计：书架收藏数、已读完章节数（completed=1）、本周更新章节数与本周活跃天数。
+     *
+     * 本周从本地时区（[ZoneId.systemDefault]）包含 [nowMillis] 的日期所在周的周一 00:00 起算。
+     */
+    suspend fun getReadingStats(nowMillis: Long = clock()): ReadingStats {
+        val zone = ZoneId.systemDefault()
+        val currentDate = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val weekStart = currentDate
+            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            .atStartOfDay(zone)
+            .toInstant()
+            .toEpochMilli()
+        return database.read { conn ->
+            val libraryCount = conn.createStatement().use { st ->
+                st.executeQuery("SELECT COUNT(*) FROM bookshelf").use { rs ->
+                    if (rs.next()) rs.getInt(1) else 0
                 }
             }
+            val completedChapters = conn.createStatement().use { st ->
+                st.executeQuery("SELECT COUNT(*) FROM chapter_progress WHERE completed = 1").use { rs ->
+                    if (rs.next()) rs.getInt(1) else 0
+                }
+            }
+            val weeklyUpdatedAt = conn.prepareStatement(
+                "SELECT updated_at FROM chapter_progress WHERE updated_at >= ?",
+            ).use { st ->
+                st.setLong(1, weekStart)
+                st.executeQuery().use { rs ->
+                    buildList {
+                        while (rs.next()) add(rs.getLong("updated_at"))
+                    }
+                }
+            }
+            val activeDays = weeklyUpdatedAt.mapTo(HashSet()) { timestamp ->
+                Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
+            }.size
+            ReadingStats(
+                libraryCount = libraryCount,
+                completedChapters = completedChapters,
+                chaptersThisWeek = weeklyUpdatedAt.size,
+                activeDaysThisWeek = activeDays,
+            )
         }
     }
 

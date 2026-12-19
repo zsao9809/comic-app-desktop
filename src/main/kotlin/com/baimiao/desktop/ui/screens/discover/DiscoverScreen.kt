@@ -13,6 +13,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -92,8 +94,10 @@ import com.baimiao.desktop.core.model.ExploreSection
 import com.baimiao.desktop.core.model.PublicationStatus
 import com.baimiao.desktop.core.model.SearchFilters
 import com.baimiao.desktop.core.model.SourceCapabilities
+import com.baimiao.desktop.core.model.SourceErrorMessages
 import com.baimiao.desktop.ui.components.BaimiaoButton
 import com.baimiao.desktop.ui.components.BaimiaoChoiceChip
+import com.baimiao.desktop.ui.components.BaimiaoConfirmDialog
 import com.baimiao.desktop.ui.components.BaimiaoIconButton
 import com.baimiao.desktop.ui.components.BaimiaoTextButton
 import com.baimiao.desktop.ui.components.EmptyState
@@ -113,6 +117,7 @@ import kotlin.math.roundToInt
  * 发现页：官方来源切换、热门/最新浏览、关键词搜索、来源能力驱动的筛选弹层与搜索历史浮层。
  * 所有网络/数据库调用都经 [DiscoverController] 在协程中执行，旧请求会随新请求取消并被 generation 丢弃。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiscoverScreen(
     container: AppContainer,
@@ -139,6 +144,7 @@ fun DiscoverScreen(
     var searchFocused by remember { mutableStateOf(false) }
     var historySuppressed by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
+    var pendingAdultSourceId by remember { mutableStateOf<String?>(null) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
     var searchRowRect by remember { mutableStateOf(Rect.Zero) }
@@ -240,29 +246,47 @@ fun DiscoverScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // 来源切换：写入默认来源，取消旧请求并重置搜索/筛选/浏览分区
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(DiscoverStrings.SOURCE_LABEL, style = BaimiaoType.labelMedium, color = colors.inkMuted)
+            // 来源切换：写入默认来源，取消旧请求并重置搜索/筛选/浏览分区；成人预览源需先完成年龄确认
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Text(DiscoverStrings.SOURCE_LABEL, style = BaimiaoType.labelMedium, color = colors.inkMuted, modifier = Modifier.padding(top = 9.dp))
                 Spacer(Modifier.width(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     controller.sources.forEach { item ->
+                        val confirmed = item.id in container.settingsStore.current.confirmedAdultSourceIds
+                        val suffix = when {
+                            item.isAdultContent && !confirmed -> " · 成人"
+                            item.isPreviewOnly -> " · 预览"
+                            else -> ""
+                        }
                         BaimiaoChoiceChip(
-                            text = item.name,
+                            text = item.name + suffix,
                             selected = item.id == controller.sourceId,
-                            onClick = { controller.switchSource(item.id) },
+                            onClick = {
+                                if (item.id == controller.sourceId) return@BaimiaoChoiceChip
+                                if (item.isAdultContent && !confirmed) {
+                                    pendingAdultSourceId = item.id
+                                } else {
+                                    controller.switchSource(item.id)
+                                }
+                            },
                             multiSelect = false,
                         )
                     }
                 }
-                Spacer(Modifier.weight(1f))
                 if (mode == DiscoverMode.BROWSE && !controller.initialLoading && controller.items.isNotEmpty()) {
                     val total = controller.total
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         text = if (total != null) DiscoverStrings.totalCount(total) else DiscoverStrings.loadedCount(controller.items.size),
                         style = BaimiaoType.labelSmall,
                         color = colors.inkFaint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 9.dp),
                     )
                 }
             }
@@ -519,6 +543,37 @@ fun DiscoverScreen(
                 onApply = { filters ->
                     showFilterSheet = false
                     controller.applyFilters(filters)
+                },
+            )
+        }
+
+        val pendingAdult = pendingAdultSourceId
+        if (pendingAdult != null) {
+            val adultSource = controller.sources.firstOrNull { it.id == pendingAdult }
+            BaimiaoConfirmDialog(
+                title = "确认进入成人内容源？",
+                message = "「${adultSource?.name ?: pendingAdult}」是非官方成人内容预览源，仅在预览版提供，正式版不包含。" +
+                    "请确认你已年满 18 岁（或所在地区法定成年年龄），并仅在个人调试范围内使用。",
+                confirmText = "我已成年，继续",
+                dismissText = "取消",
+                dangerous = true,
+                onDismissRequest = { pendingAdultSourceId = null },
+                onConfirm = {
+                    pendingAdultSourceId = null
+                    val result = runCatching {
+                        container.settingsStore.update {
+                            it.copy(
+                                confirmedAdultSourceIds = it.confirmedAdultSourceIds + pendingAdult,
+                                defaultSource = pendingAdult,
+                            )
+                        }
+                    }
+                    result.onSuccess {
+                        controller.switchSource(pendingAdult)
+                        onMessage("已切换到「${adultSource?.name ?: pendingAdult}」（已确认成人内容）")
+                    }.onFailure {
+                        onMessage("切换内容源失败：${SourceErrorMessages.message(it)}")
+                    }
                 },
             )
         }

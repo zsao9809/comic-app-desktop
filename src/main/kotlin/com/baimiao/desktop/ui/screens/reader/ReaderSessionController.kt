@@ -75,6 +75,12 @@ class ReaderSessionController(
         private set
     var nextError by mutableStateOf<String?>(null)
         private set
+    var previousLoading by mutableStateOf(false)
+        private set
+    var previousError by mutableStateOf<String?>(null)
+        private set
+    var pendingPreviousRetry by mutableStateOf<Chapter?>(null)
+        private set
     var leaving by mutableStateOf(false)
         private set
 
@@ -86,6 +92,11 @@ class ReaderSessionController(
     private val horizontalPrefetchCache = mutableMapOf<String, List<ReaderPageModel>>()
     private var horizontalPrefetchFor: String? = null
     private var horizontalPrefetchJob: Job? = null
+    private var previousPreloadBlockedFor: String? = null
+    private var previousPreloadJob: Job? = null
+    private val previousPrefetchCache = mutableMapOf<String, List<ReaderPageModel>>()
+    private var previousPrefetchFor: String? = null
+    private var previousPrefetchJob: Job? = null
 
     val currentChapterIndex: Int
         get() = chapters.indexOfFirst { it.id == activeChapter?.id }
@@ -138,6 +149,20 @@ class ReaderSessionController(
         )
     }
 
+    /** Drops vertical previous-preload and paged previous-manifest state (jobs and caches). */
+    private fun clearPreviousState() {
+        previousPreloadJob?.cancel()
+        previousPreloadJob = null
+        previousLoading = false
+        previousError = null
+        pendingPreviousRetry = null
+        previousPreloadBlockedFor = null
+        previousPrefetchJob?.cancel()
+        previousPrefetchJob = null
+        previousPrefetchFor = null
+        previousPrefetchCache.clear()
+    }
+
     private fun loadInitial() {
         val gen = ++loadGeneration
         loading = true
@@ -146,6 +171,11 @@ class ReaderSessionController(
         nextError = null
         nextLoading = false
         chapterLoading = false
+        horizontalPrefetchJob?.cancel()
+        horizontalPrefetchJob = null
+        horizontalPrefetchFor = null
+        horizontalPrefetchCache.clear()
+        clearPreviousState()
         scope.launch {
             try {
                 val detail = container.catalog.detailData(sourceId, mangaId)
@@ -179,6 +209,7 @@ class ReaderSessionController(
                 nextError = null
                 pendingChapterRetry = null
                 verticalPreloadBlockedFor = null
+                previousPreloadBlockedFor = null
                 if (currentMode() == ReaderMode.VERTICAL) {
                     sections = listOf(makeSection(target, firstPages))
                     windowVersion += 1
@@ -204,8 +235,11 @@ class ReaderSessionController(
         horizontalPrefetchJob?.cancel()
         horizontalPrefetchJob = null
         horizontalPrefetchFor = null
+        horizontalPrefetchCache.clear()
+        clearPreviousState()
         nextError = null
         nextLoading = false
+        verticalPreloadBlockedFor = null
         if (currentMode() == ReaderMode.VERTICAL) {
             val chapter = activeChapter ?: return
             // Entering vertical mode starts a clean window around the current chapter.
@@ -267,6 +301,11 @@ class ReaderSessionController(
         if (chapters.none { it.id == target.id }) return
         val gen = ++loadGeneration
         recordCurrentProgress()
+        // Consume a cached manifest (next-chapter prefetch or previous-chapter prefetch) and drop
+        // every other cached chapter from the old context so stale entries never leak across opens.
+        val cachedPages = horizontalPrefetchCache.remove(target.id) ?: previousPrefetchCache.remove(target.id)
+        horizontalPrefetchCache.clear()
+        previousPrefetchCache.clear()
         chapterLoading = true
         chapterError = null
         pendingChapterRetry = null
@@ -276,11 +315,12 @@ class ReaderSessionController(
         horizontalPrefetchFor = null
         horizontalPrefetchJob?.cancel()
         horizontalPrefetchJob = null
+        clearPreviousState()
         scope.launch {
             runCatching { container.catalog.flushProgress(2_000L) }
             if (gen != loadGeneration) return@launch
             try {
-                val newPages = horizontalPrefetchCache.remove(target.id)
+                val newPages = cachedPages
                     ?: container.catalog.readerPages(sourceId, mangaId, target.id, dataSaver())
                         .map { ReaderPageModel(it.index, it.imageUrl, it.localFile) }
                 if (gen != loadGeneration) return@launch
@@ -326,6 +366,21 @@ class ReaderSessionController(
 
     fun dismissNextError() {
         nextError = null
+    }
+
+    fun dismissPreviousError() {
+        previousError = null
+        pendingPreviousRetry = null
+        // Closing the banner must not immediately re-trigger the same failed preload via the
+        // position observer; a manual retry (or switching chapters) clears this guard.
+        previousPreloadBlockedFor = previousChapter()?.id
+    }
+
+    fun retryPrevious() {
+        previousError = null
+        pendingPreviousRetry = null
+        previousPreloadBlockedFor = null
+        preloadPreviousVertical()
     }
 
     fun nextChapter(): Chapter? {
@@ -405,6 +460,7 @@ class ReaderSessionController(
         if (chapterChanged) {
             activeChapter = section.loaded.chapter
             pages = targetPages
+            previousPreloadBlockedFor = null
         }
         currentPage = newPage
         currentVerticalOffset = safeOffset
@@ -470,6 +526,76 @@ class ReaderSessionController(
         }
     }
 
+    fun preloadPreviousVertical() {
+        if (previousLoading || chapterLoading || loading) return
+        if (currentMode() != ReaderMode.VERTICAL) return
+        val anchor = activeChapter ?: return
+        val previous = previousChapter() ?: return
+        if (sections.any { it.loaded.chapter.id == previous.id }) return
+        if (previousPreloadBlockedFor == previous.id) return
+        previousLoading = true
+        previousError = null
+        pendingPreviousRetry = null
+        previousPreloadJob?.cancel()
+        previousPreloadJob = scope.launch {
+            try {
+                val loadedPages = container.catalog.readerPages(sourceId, mangaId, previous.id, dataSaver())
+                    .map { ReaderPageModel(it.index, it.imageUrl, it.localFile) }
+                if (loadedPages.isEmpty()) throw SourceException.NotFound()
+                if (currentMode() != ReaderMode.VERTICAL) {
+                    previousLoading = false
+                    return@launch
+                }
+                val currentSections = sections
+                if (activeChapter?.id != anchor.id || previousChapter()?.id != previous.id) {
+                    previousLoading = false
+                    return@launch
+                }
+                if (currentSections.none { it.loaded.chapter.id == anchor.id }) {
+                    previousLoading = false
+                    return@launch
+                }
+                if (currentSections.any { it.loaded.chapter.id == previous.id }) {
+                    previousLoading = false
+                    return@launch
+                }
+                val previousSection = makeSection(previous, loadedPages)
+                // Merge in ascending chapter order and trim toward the start so the current
+                // chapter and its preceding window are kept. The LazyColumn keeps its scroll
+                // position because every entry key is stable and windowVersion is NOT bumped:
+                // items are simply inserted before the current page.
+                val merged = (listOf(previousSection) + currentSections)
+                    .distinctBy { it.loaded.chapter.id }
+                    .sortedBy { section ->
+                        val order = chapters.indexOfFirst { it.id == section.loaded.chapter.id }
+                        if (order < 0) Int.MAX_VALUE else order
+                    }
+                val keptIds = trimLoadedSections(
+                    sections = merged.map { it.loaded },
+                    currentChapterId = activeChapter?.id ?: anchor.id,
+                    towardEnd = false,
+                ).map { it.chapter.id }
+                val trimmed = keptIds.mapNotNull { id -> merged.firstOrNull { it.loaded.chapter.id == id } }
+                sections = trimmed
+                previousLoading = false
+                previousError = null
+                pendingPreviousRetry = null
+                if (trimmed.none { it.loaded.chapter.id == previous.id }) {
+                    // The current chapter window exceeded the section/page budget; block a tight retry loop.
+                    previousPreloadBlockedFor = previous.id
+                } else {
+                    previousPreloadBlockedFor = null
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                previousLoading = false
+                previousError = SourceErrorMessages.message(error)
+                pendingPreviousRetry = previous
+            }
+        }
+    }
+
     fun prefetchNextHorizontal() {
         val mode = currentMode()
         if (mode != ReaderMode.PAGED) return
@@ -496,6 +622,34 @@ class ReaderSessionController(
                 // Prefetch failure is non-fatal; opening the chapter retries normally.
             } finally {
                 if (horizontalPrefetchFor == next.id) horizontalPrefetchFor = null
+            }
+        }
+    }
+
+    fun prefetchPreviousHorizontal() {
+        val mode = currentMode()
+        if (mode != ReaderMode.PAGED) return
+        val preload = container.settingsStore.current.reader.preloadPages.coerceIn(0, 4)
+        if (!shouldPreloadHorizontalPrevious(currentPage, preload, mode)) return
+        val previous = previousChapter() ?: return
+        if (sections.any { it.loaded.chapter.id == previous.id }) return
+        if (previousPrefetchCache.containsKey(previous.id) || previousPrefetchFor == previous.id) return
+        val anchorId = activeChapter?.id
+        previousPrefetchFor = previous.id
+        previousPrefetchJob?.cancel()
+        previousPrefetchJob = scope.launch {
+            try {
+                val loadedPages = container.catalog.readerPages(sourceId, mangaId, previous.id, dataSaver())
+                    .map { ReaderPageModel(it.index, it.imageUrl, it.localFile) }
+                if (loadedPages.isNotEmpty() && currentMode() == ReaderMode.PAGED && activeChapter?.id == anchorId) {
+                    previousPrefetchCache[previous.id] = loadedPages
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // Silent: prefetching the previous manifest is best-effort and never blocks reading.
+            } finally {
+                if (previousPrefetchFor == previous.id) previousPrefetchFor = null
             }
         }
     }

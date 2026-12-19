@@ -58,8 +58,9 @@ internal fun normalizeFilters(caps: SourceCapabilities, query: String, filters: 
     } else {
         emptySet()
     }
-    val tagIds = if (caps.supportsTagFilter) {
-        filters.tagIds.filterTo(LinkedHashSet()) { it.isNotBlank() }
+    val tagIds = if (caps.supportsTagFilter && (trimmed.isEmpty() || caps.supportsTagWithQuery)) {
+        val cleaned = filters.tagIds.filterTo(LinkedHashSet()) { it.isNotBlank() }
+        if (caps.supportsMultiTagFilter) cleaned else cleaned.take(1).toCollection(LinkedHashSet())
     } else {
         emptySet()
     }
@@ -83,7 +84,7 @@ internal class DiscoverController(
     private val scope: CoroutineScope,
     private val onMessage: (String) -> Unit,
 ) {
-    val sources: List<ComicSource> = container.sources.official
+    val sources: List<ComicSource> = container.sources.all
 
     private var initialJob: Job? = null
     private var refreshJob: Job? = null
@@ -149,9 +150,9 @@ internal class DiscoverController(
         private set
 
     private fun resolveInitialSourceId(): String {
-        val saved = runCatching { container.settingsStore.current.defaultSource }.getOrDefault(SourceId.DONGMAN.wire)
-        val official = SourceId.fromWire(saved)?.wire
-        return official?.takeIf { id -> sources.any { it.id == id } }
+        val settings = container.settingsStore.current
+        val saved = settings.defaultSource
+        return saved.takeIf { id -> sources.any { it.id == id } }
             ?: sources.firstOrNull { it.id == SourceId.DONGMAN.wire }?.id
             ?: sources.first().id
     }

@@ -263,3 +263,40 @@ fun restoreVerticalPosition(
     }
     return index.takeIf { it >= 0 }
 }
+
+/**
+ * Whether the vertical reader should start loading the chapter before the first loaded one.
+ *
+ * The first loaded chapter is the chapter of the first [PageEntry] in [entries]. The check uses
+ * [firstVisibleIndex] (typically `LazyListState.firstVisibleItemIndex`):
+ *
+ * - Negative index, empty entries or no page entries: `false`. Indices past the end clamp to the
+ *   last entry (mirroring [shouldPreloadNextVertical]).
+ * - Visible entry is a [PageEntry]: `true` only when it belongs to the first loaded chapter and
+ *   is at most [threshold] page steps from that chapter's first page. Pages of later chapters
+ *   never trigger (their previous chapter is already loaded).
+ * - Visible entry is a [DividerEntry]: `true` only when its `chapterId` equals the first loaded
+ *   chapter. [buildReaderEntries] inserts a divider before every emitted section except the
+ *   first, and a divider's `chapterId` is the chapter that follows it, so a valid built list
+ *   never puts a divider in front of the first loaded chapter; this branch only matches a
+ *   defensive leading divider placed directly before that chapter. Dividers of later chapters
+ *   (the normal dividers after the first chapter) return `false`, so divider placeholders never
+ *   create a false trigger at the boundary between chapters.
+ */
+fun shouldPreloadPreviousVertical(
+    entries: List<ReaderEntry>,
+    firstVisibleIndex: Int,
+    threshold: Int = 1,
+): Boolean {
+    if (entries.isEmpty() || firstVisibleIndex < 0) return false
+    val visibleIndex = firstVisibleIndex.coerceAtMost(entries.lastIndex)
+    val firstPageEntry = entries.firstOrNull { it is PageEntry } as? PageEntry ?: return false
+    val visible = entries[visibleIndex]
+    if (visible is DividerEntry) {
+        return visible.chapterId == firstPageEntry.chapterId
+    }
+    if (visible !is PageEntry) return false
+    if (visible.chapterId != firstPageEntry.chapterId) return false
+    val pagesBeforeVisible = (visible.pageIndex - firstPageEntry.pageIndex).coerceAtLeast(0)
+    return pagesBeforeVisible <= threshold
+}

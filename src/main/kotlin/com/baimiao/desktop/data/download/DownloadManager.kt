@@ -30,14 +30,33 @@ import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.sql.SQLException
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
+
+const val MIN_ENQUEUE_FREE_BYTES: Long = 32L * 1024L * 1024L
+const val MIN_WORKER_FREE_BYTES: Long = 8L * 1024L * 1024L
+const val ESTIMATED_BYTES_PER_PAGE: Long = 512L * 1024L
+
+private const val BYTES_PER_MB: Long = 1024L * 1024L
+private const val INVALID_PAGE_MESSAGE = "这一页不是有效的图片数据"
+private val DISK_FAILURE_MARKERS = listOf(
+    "enospc",
+    "no space left",
+    "disk full",
+    "空间不足",
+    "erofs",
+    "read-only file system",
+)
 
 /**
  * Offline chapter downloader.
  *
  * - Persists tasks/pages in [DownloadStore].
  * - Runs at most `settings.downloadConcurrency` (1..4) chapter jobs concurrently, reacting to settings changes live.
+ * - Honors the Wi-Fi-only / unmetered policy for newly claimed work while never interrupting an active download.
+ * - Pre-checks free disk space before enqueue/resume/retry and before pages are downloaded.
+ * - Retries transient failures with exponential backoff and never retries fatal/user-fixable failures.
  * - Never loses verified pages: pausing, shutdown, concurrency reduction and retries all resume from persisted DONE pages.
  *
  * Construction does not start any work; call [start] once (AppContainer does this).
@@ -48,22 +67,39 @@ class DownloadManager(
     private val sources: Map<String, ComicSource>,
     private val settingsStore: SettingsStore,
     private val paths: AppPaths,
-    @Suppress("UNUSED_PARAMETER") httpClient: OkHttpClient = defaultOkHttpClient(),
+    httpClient: OkHttpClient = defaultOkHttpClient(),
     clock: () -> Long = System::currentTimeMillis,
-    private val downloader: PageDownloader = OkHttpPageDownloader(httpClient, paths, clock),
+    downloader: PageDownloader? = null,
+    private val networkPolicy: DownloadNetworkPolicy = SystemDownloadNetworkPolicy(),
+    private val freeSpaceProvider: () -> Long = defaultFreeSpaceProvider(paths),
+    private val retryPolicy: DownloadRetryPolicy = DownloadRetryPolicy(),
+    private val extraImageHeaders: (String) -> Map<String, String> = { emptyMap() },
+    private val networkPollIntervalMs: Long = 3_000L,
 ) {
+    private val effectiveDownloader: PageDownloader = downloader ?: OkHttpPageDownloader(
+        httpClient = httpClient,
+        paths = paths,
+        clock = clock,
+        extraHeaders = extraImageHeaders,
+    )
+
     private val mutex = Mutex()
     private val refreshMutex = Mutex()
     private val activeJobs = mutableMapOf<Long, Job>()
     private var started = false
     private var shuttingDown = false
     private var settingsJob: Job? = null
+    private var networkJob: Job? = null
 
     private val _tasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     val tasks: StateFlow<List<DownloadTask>> = _tasks.asStateFlow()
 
     private val _lastMessage = MutableStateFlow<String?>(null)
     val lastMessage: StateFlow<String?> = _lastMessage.asStateFlow()
+
+    /** True while Wi-Fi-only is enabled and the current network policy reports a metered network. */
+    private val _networkBlocked = MutableStateFlow(false)
+    val networkBlocked: StateFlow<Boolean> = _networkBlocked.asStateFlow()
 
     // ---------------------------------------------------------------------
     // Public API
@@ -81,15 +117,17 @@ class DownloadManager(
             }
         }
         if (!proceed) return
+        updateNetworkBlocked()
         refresh()
         ensureSettingsCollector()
+        ensureNetworkMonitor()
         schedule()
     }
 
     /**
      * Enqueues a chapter for offline download. Returns the persisted task id, or null when the source/chapter
      * does not support offline download (external chapter, unreadable, unknown source, or source capability off).
-     * Re-enqueueing an existing chapter returns the existing task id and never resets verified pages.
+     * Re-enqueueing an existing chapter returns the existing task id and never resets verified pages or state.
      */
     suspend fun enqueue(comic: Comic, chapter: Chapter): Long? {
         val source = sources[comic.sourceId]
@@ -98,6 +136,7 @@ class DownloadManager(
             return null
         }
         val taskId = store.enqueueTask(comic, chapter)
+        failQueuedTaskIfLowDisk(taskId)
         refresh()
         schedule()
         return taskId
@@ -120,6 +159,7 @@ class DownloadManager(
             to = DownloadState.QUEUED,
         )
         if (resumed) {
+            failQueuedTaskIfLowDisk(taskId)
             refresh()
             schedule()
         }
@@ -132,6 +172,7 @@ class DownloadManager(
             to = DownloadState.QUEUED,
         )
         if (retried) {
+            failQueuedTaskIfLowDisk(taskId)
             refresh()
             schedule()
         }
@@ -185,20 +226,24 @@ class DownloadManager(
     }
 
     /**
-     * Stops scheduling, requeues active downloads for the next start, cancels workers, removes `*.part` files,
-     * waits for workers to finish and refreshes [tasks].
+     * Stops scheduling, requeues active downloads for the next start, cancels workers and listeners,
+     * removes `*.part` files, waits for workers to finish and refreshes [tasks].
      */
     suspend fun shutdown() {
-        val (jobs, collector) = mutex.withLock {
+        val (jobs, collector, monitor) = mutex.withLock {
             started = false
             shuttingDown = true
             val activeCollector = settingsJob
             settingsJob = null
-            activeJobs.values.toList() to activeCollector
+            val activeMonitor = networkJob
+            networkJob = null
+            Triple(activeJobs.values.toList(), activeCollector, activeMonitor)
         }
         collector?.cancel()
+        monitor?.cancel()
         withContext(NonCancellable) {
             collector?.join()
+            monitor?.join()
             store.pauseAllActiveForShutdown()
             for (job in jobs) {
                 job.cancel()
@@ -238,6 +283,73 @@ class DownloadManager(
     }
 
     // ---------------------------------------------------------------------
+    // Network policy / disk preflight
+    // ---------------------------------------------------------------------
+
+    private fun isNetworkBlockedNow(): Boolean {
+        if (!settingsStore.current.wifiOnlyDownloads) return false
+        val unmetered = try {
+            networkPolicy.isUnmetered()
+        } catch (_: Throwable) {
+            true
+        }
+        return !unmetered
+    }
+
+    private fun updateNetworkBlocked(): Boolean {
+        val blocked = isNetworkBlockedNow()
+        _networkBlocked.value = blocked
+        return blocked
+    }
+
+    private fun safeFreeSpace(): Long = try {
+        freeSpaceProvider()
+    } catch (_: Throwable) {
+        Long.MAX_VALUE
+    }
+
+    private fun requiredWorkerFreeBytes(pageCount: Int): Long =
+        maxOf(MIN_WORKER_FREE_BYTES, pageCount.toLong().coerceAtLeast(0L) * ESTIMATED_BYTES_PER_PAGE)
+
+    private fun enqueueDiskMessage(freeBytes: Long): String {
+        val missing = (MIN_ENQUEUE_FREE_BYTES - freeBytes.coerceAtLeast(0L)).coerceAtLeast(1L)
+        val megabytes = ((missing + BYTES_PER_MB - 1L) / BYTES_PER_MB).coerceAtLeast(1L)
+        return "磁盘空间不足，请清理约 $megabytes MB 后重试。"
+    }
+
+    private fun workerDiskMessage(requiredBytes: Long, freeBytes: Long): String {
+        val missing = (requiredBytes - freeBytes.coerceAtLeast(0L)).coerceAtLeast(1L)
+        val megabytes = ((missing + BYTES_PER_MB - 1L) / BYTES_PER_MB).coerceAtLeast(1L)
+        return "磁盘空间不足，请清理约 $megabytes MB 后重试。"
+    }
+
+    private suspend fun failQueuedTaskIfLowDisk(taskId: Long): Boolean {
+        val task = store.getTask(taskId) ?: return false
+        if (task.state != DownloadState.QUEUED) return false
+        val free = safeFreeSpace()
+        if (free >= MIN_ENQUEUE_FREE_BYTES) return false
+        val message = enqueueDiskMessage(free)
+        val marked = store.transition(
+            id = taskId,
+            allowedFrom = setOf(DownloadState.QUEUED),
+            to = DownloadState.FAILED,
+            error = message,
+        )
+        if (marked) {
+            _lastMessage.value = message
+        }
+        return marked
+    }
+
+    private suspend fun ensureWorkerDiskSpace(taskId: Long, requiredBytes: Long) {
+        ensureStillDownloading(taskId)
+        val free = safeFreeSpace()
+        if (free < requiredBytes) {
+            throw FatalDownloadException(workerDiskMessage(requiredBytes, free))
+        }
+    }
+
+    // ---------------------------------------------------------------------
     // Scheduling / concurrency
     // ---------------------------------------------------------------------
 
@@ -247,17 +359,44 @@ class DownloadManager(
             if (settingsJob?.isActive == true) return@withLock
             settingsJob = scope.launch {
                 settingsStore.state
-                    .map { it.downloadConcurrency.coerceIn(1, 4) }
+                    .map { it.downloadConcurrency.coerceIn(1, 4) to it.wifiOnlyDownloads }
                     .distinctUntilChanged()
-                    .collect { limit ->
+                    .collect { (limit, _) ->
                         try {
                             applyConcurrencyLimit(limit)
+                            updateNetworkBlocked()
+                            schedule()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Throwable) {
                             // Keep observing settings even if one reschedule attempt failed transiently.
                         }
                     }
+            }
+        }
+    }
+
+    private suspend fun ensureNetworkMonitor() {
+        mutex.withLock {
+            if (!started || shuttingDown) return@withLock
+            if (networkJob?.isActive == true) return@withLock
+            val interval = networkPollIntervalMs.coerceAtLeast(10L)
+            networkJob = scope.launch {
+                var lastBlocked: Boolean? = null
+                while (true) {
+                    try {
+                        val blocked = updateNetworkBlocked()
+                        if (!blocked && lastBlocked != false) {
+                            schedule()
+                        }
+                        lastBlocked = blocked
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        // Polling must survive transient provider/database errors.
+                    }
+                    delay(interval)
+                }
             }
         }
     }
@@ -292,6 +431,11 @@ class DownloadManager(
     }
 
     private suspend fun schedule() {
+        val blocked = updateNetworkBlocked()
+        if (blocked) {
+            refresh()
+            return
+        }
         mutex.withLock {
             if (!started || shuttingDown) return@withLock
             val limit = settingsStore.current.downloadConcurrency.coerceIn(1, 4)
@@ -342,54 +486,82 @@ class DownloadManager(
 
             var pages = store.getTaskPages(taskId)
             if (pages.isEmpty()) {
-                ensureActive(currentCoroutineContext())
-                if (store.getTask(taskId)?.state != DownloadState.DOWNLOADING) return
-                val source = sources[task.sourceId]
-                if (source == null || !source.capabilities.supportsDownload) {
-                    throw SourceException.NotFound()
+                val fetched = runWithRetry(taskId) {
+                    val source = sources[task.sourceId]
+                    if (source == null || !source.capabilities.supportsDownload) {
+                        throw SourceException.NotFound()
+                    }
+                    val dataSaver = settingsStore.current.reader.dataSaver
+                    val result = source.pages(task.chapterId, dataSaver = dataSaver)
+                    ensureActive(currentCoroutineContext())
+                    if (store.getTask(taskId)?.state != DownloadState.DOWNLOADING) {
+                        throw CancellationException("Download task is no longer downloading")
+                    }
+                    if (result.isEmpty()) throw SourceException.NotFound()
+                    result
                 }
-                val dataSaver = settingsStore.current.reader.dataSaver
-                val fetched = source.pages(task.chapterId, dataSaver = dataSaver)
-                ensureActive(currentCoroutineContext())
-                if (fetched.isEmpty()) throw SourceException.NotFound()
-                if (store.getTask(taskId)?.state != DownloadState.DOWNLOADING) return
+                ensureStillDownloading(taskId)
                 store.setPageList(taskId, fetched)
                 pages = store.getTaskPages(taskId)
                 if (pages.isEmpty()) throw SourceException.NotFound()
                 refresh()
             }
 
+            val requiredBytes = requiredWorkerFreeBytes(pages.size)
+            ensureWorkerDiskSpace(taskId, requiredBytes)
+
             for (page in pages) {
-                ensureActive(currentCoroutineContext())
-                if (store.getTask(taskId)?.state != DownloadState.DOWNLOADING) return
+                ensureStillDownloading(taskId)
                 if (isAlreadyDownloaded(page)) continue
+                ensureWorkerDiskSpace(taskId, requiredBytes)
 
                 val baseName = pageBaseName(page.pageIndex)
                 val partFile = directory.resolve("$baseName.part")
                 deleteFileQuietly(partFile)
-                val downloaded = try {
-                    downloader.download(page.imageUrl, directory, baseName)
-                } catch (e: CancellationException) {
+                val downloaded = runWithRetry(taskId) {
+                    ensureStillDownloading(taskId)
                     deleteFileQuietly(partFile)
-                    throw e
-                } catch (e: Throwable) {
-                    deleteFileQuietly(partFile)
-                    throw e
+                    val result = try {
+                        effectiveDownloader.download(page.imageUrl, directory, baseName)
+                    } catch (e: CancellationException) {
+                        deleteFileQuietly(partFile)
+                        throw e
+                    } catch (e: Throwable) {
+                        deleteFileQuietly(partFile)
+                        throw e
+                    }
+                    ensureActive(currentCoroutineContext())
+                    if (store.getTask(taskId)?.state != DownloadState.DOWNLOADING) {
+                        deleteFileQuietly(result.file)
+                        throw CancellationException("Download task is no longer downloading")
+                    }
+                    val stillOwner = mutex.withLock { activeJobs[taskId] === selfJob }
+                    if (!stillOwner) {
+                        deleteFileQuietly(result.file)
+                        throw CancellationException("Download worker is no longer active")
+                    }
+                    if (result.bytes <= 0L ||
+                        result.bytes > MAX_PAGE_BYTES ||
+                        !Files.isRegularFile(result.file) ||
+                        sniffFile(result.file) == null
+                    ) {
+                        deleteFileQuietly(result.file)
+                        deleteFileQuietly(partFile)
+                        throw FatalDownloadException(INVALID_PAGE_MESSAGE)
+                    }
+                    result
                 }
 
-                ensureActive(currentCoroutineContext())
-                if (store.getTask(taskId)?.state != DownloadState.DOWNLOADING) {
-                    deleteFileQuietly(partFile)
-                    return
+                try {
+                    ensureStillDownloading(taskId)
+                } catch (e: CancellationException) {
+                    deleteFileQuietly(downloaded.file)
+                    throw e
                 }
                 val stillOwner = mutex.withLock { activeJobs[taskId] === selfJob }
                 if (!stillOwner) {
-                    deleteFileQuietly(partFile)
+                    deleteFileQuietly(downloaded.file)
                     return
-                }
-                if (downloaded.bytes <= 0L || downloaded.bytes > MAX_PAGE_BYTES || !Files.isRegularFile(downloaded.file)) {
-                    deleteFileQuietly(partFile)
-                    throw IOException("Downloaded page is empty or invalid.")
                 }
                 store.markPageDone(
                     taskId = taskId,
@@ -408,24 +580,54 @@ class DownloadManager(
         } catch (e: Throwable) {
             // A cancelled worker must never write a terminal state.
             ensureActive(currentCoroutineContext())
-            val message = if (isDiskFailure(e)) {
-                SourceErrorMessages.diskMessage(e)
-            } else {
-                SourceErrorMessages.message(e)
-            }
+            val failure = classifyFailure(e)
             val marked = try {
-                store.transition(taskId, setOf(DownloadState.DOWNLOADING), DownloadState.FAILED, message)
+                store.transition(
+                    id = taskId,
+                    allowedFrom = setOf(DownloadState.DOWNLOADING),
+                    to = DownloadState.FAILED,
+                    error = failure.message,
+                )
             } catch (_: Throwable) {
                 false
             }
             if (marked) {
-                _lastMessage.value = message
+                _lastMessage.value = failure.message
                 refresh()
             }
         } finally {
             withContext(NonCancellable) {
                 finishWorker(taskId, selfJob, directory)
             }
+        }
+    }
+
+    private suspend fun <T> runWithRetry(taskId: Long, block: suspend () -> T): T {
+        val maxAttempts = retryPolicy.normalizedMaxAttempts
+        var attempt = 1
+        while (true) {
+            ensureStillDownloading(taskId)
+            try {
+                return block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val failure = classifyFailure(e)
+                if (!failure.retryable || attempt >= maxAttempts) throw e
+                ensureActive(currentCoroutineContext())
+                ensureStillDownloading(taskId)
+                retryPolicy.delay(retryPolicy.delayBeforeRetry(attempt - 1))
+                ensureActive(currentCoroutineContext())
+                ensureStillDownloading(taskId)
+                attempt++
+            }
+        }
+    }
+
+    private suspend fun ensureStillDownloading(taskId: Long) {
+        ensureActive(currentCoroutineContext())
+        if (store.getTask(taskId)?.state != DownloadState.DOWNLOADING) {
+            throw CancellationException("Download task is no longer downloading")
         }
     }
 
@@ -465,10 +667,46 @@ class DownloadManager(
         }
     }
 
+    // ---------------------------------------------------------------------
+    // Failure classification
+    // ---------------------------------------------------------------------
+
+    private fun classifyFailure(error: Throwable): FailureInfo {
+        findFatalMessage(error)?.let { message ->
+            return FailureInfo(message, retryable = false)
+        }
+        if (isDiskFailure(error)) {
+            return FailureInfo(SourceErrorMessages.diskMessage(error), retryable = false)
+        }
+        if (error is SourceException) {
+            val retryable = error.isRetryable || (error is SourceException.Http && error.code == 429)
+            return FailureInfo(SourceErrorMessages.message(error), retryable = retryable)
+        }
+        if (error is IOException) {
+            return FailureInfo(SourceErrorMessages.message(error), retryable = true)
+        }
+        return FailureInfo(SourceErrorMessages.message(error), retryable = false)
+    }
+
+    private fun findFatalMessage(error: Throwable): String? {
+        var current: Throwable? = error
+        var depth = 0
+        while (current != null && depth < 8) {
+            if (current is FatalDownloadException) {
+                val message = current.userMessage.trim()
+                return message.ifEmpty { INVALID_PAGE_MESSAGE }
+            }
+            current = current.cause
+            depth++
+        }
+        return null
+    }
+
     private fun isDiskFailure(error: Throwable): Boolean {
         var current: Throwable? = error
         var depth = 0
         while (current != null && depth < 8) {
+            if (current is FatalDownloadException) return false
             if (current is java.nio.file.FileSystemException ||
                 current is InvalidPathException ||
                 current is SQLException ||
@@ -476,11 +714,31 @@ class DownloadManager(
             ) {
                 return true
             }
-            if (current is SourceException) return false
+            val message = current.message?.lowercase(Locale.ROOT)
+            if (message != null && DISK_FAILURE_MARKERS.any { marker -> message.contains(marker) }) {
+                return true
+            }
             current = current.cause
             depth++
         }
         return false
+    }
+
+    private data class FailureInfo(val message: String, val retryable: Boolean)
+}
+
+private fun defaultFreeSpaceProvider(paths: AppPaths): () -> Long = {
+    val directory = paths.downloadsDir.toAbsolutePath()
+    runCatching {
+        if (!Files.exists(directory)) Files.createDirectories(directory)
+        Files.getFileStore(directory).usableSpace
+    }.getOrElse {
+        val existingParent = generateSequence(directory.parent) { it.parent }.firstOrNull { Files.exists(it) }
+        if (existingParent != null) {
+            runCatching { Files.getFileStore(existingParent).usableSpace }.getOrDefault(Long.MAX_VALUE)
+        } else {
+            Long.MAX_VALUE
+        }
     }
 }
 

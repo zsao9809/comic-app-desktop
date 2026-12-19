@@ -941,4 +941,168 @@ class LibraryRepositoryTest {
         assertFalse(repository.isInBookshelf("dongman", "b"))
         assertEquals(listOf("keep"), repository.getSearchHistory().map { it.query })
     }
+
+    // ---------------------------------------------------------------------
+    // 批量标记已读 / 未读
+    // ---------------------------------------------------------------------
+
+    @Test
+    fun markChaptersReadTrueAppliesSingleChapterSemanticsInOneTransaction() = runBlocking {
+        val c = comic("m1", "批量已读")
+        val ch1 = chapter("m1", "c1", pageCount = 8)
+        repository.saveProgress(update(c, ch1, pageIndex = 3, verticalOffset = 33, updatedAt = 100L))
+
+        now = 500L
+        repository.markChaptersRead(
+            c,
+            listOf(
+                chapter("m1", "c1", pageCount = 0),
+                chapter("m1", "c2", pageCount = 5),
+                chapter("m1", "c3", pageCount = 4),
+                chapter("m1", "  ", pageCount = 9),
+            ),
+            read = true,
+        )
+
+        val progress = repository.getProgress("dongman", "m1")
+        assertEquals(setOf("c1", "c2", "c3"), progress.keys)
+        val p1 = progress.getValue("c1")
+        assertTrue(p1.completed)
+        assertTrue(p1.markedRead)
+        assertEquals(8, p1.pageCount)
+        assertEquals(7, p1.pageIndex)
+        assertEquals(33, p1.verticalOffset)
+        assertEquals(500L, p1.updatedAt)
+        val p2 = progress.getValue("c2")
+        assertTrue(p2.isRead)
+        assertEquals(5, p2.pageCount)
+        assertEquals(4, p2.pageIndex)
+        assertEquals(500L, p2.updatedAt)
+        val p3 = progress.getValue("c3")
+        assertTrue(p3.isRead)
+        assertEquals(4, p3.pageCount)
+        assertEquals(3, p3.pageIndex)
+        assertEquals(500L, p3.updatedAt)
+
+        // 手动批量标记不改写历史页码/偏移/时间
+        val history = repository.listHistory().single()
+        assertEquals("c1", history.chapterId)
+        assertEquals(3, history.pageIndex)
+        assertEquals(33, history.verticalOffset)
+        assertEquals(100L, history.updatedAt)
+
+        // 章节页数大于现有进度时取较大值，已有 pageIndex 不被回退
+        now = 600L
+        repository.markChaptersRead(c, listOf(chapter("m1", "c2", pageCount = 20)), true)
+        val p2b = repository.getProgressForChapter("dongman", "c2")!!
+        assertEquals(20, p2b.pageCount)
+        assertEquals(19, p2b.pageIndex)
+        assertEquals(600L, p2b.updatedAt)
+    }
+
+    @Test
+    fun markChaptersReadFalseClearsStateAndResetsOnlyMatchingHistory() = runBlocking {
+        val c = comic("m1", "批量未读")
+        val ch1 = chapter("m1", "c1", pageCount = 10)
+        val ch2 = chapter("m1", "c2", pageCount = 5)
+        val ch3 = chapter("m1", "c3", pageCount = 4)
+        repository.saveProgress(update(c, ch1, pageIndex = 6, verticalOffset = 66, updatedAt = 100L))
+
+        now = 150L
+        repository.markChaptersRead(c, listOf(ch1, ch2, ch3), true)
+        assertTrue(repository.getProgress("dongman", "m1").values.all { it.isRead })
+        var history = repository.listHistory().single()
+        assertEquals("c1", history.chapterId)
+        assertEquals(6, history.pageIndex)
+        assertEquals(66, history.verticalOffset)
+
+        // 历史改指向 c2
+        repository.saveProgress(update(c, ch2, pageIndex = 4, verticalOffset = 44, updatedAt = 300L))
+        history = repository.listHistory().single()
+        assertEquals("c2", history.chapterId)
+
+        now = 350L
+        repository.markChaptersRead(c, listOf(ch1, ch2, ch3, chapter("m1", "  ", pageCount = 9)), false)
+        val progress = repository.getProgress("dongman", "m1")
+        assertEquals(setOf("c1", "c2", "c3"), progress.keys)
+        val p1 = progress.getValue("c1")
+        assertFalse(p1.completed)
+        assertFalse(p1.markedRead)
+        assertFalse(p1.isRead)
+        assertEquals(0, p1.pageIndex)
+        assertEquals(0, p1.verticalOffset)
+        assertEquals(10, p1.pageCount)
+        assertEquals(350L, p1.updatedAt)
+        val p2 = progress.getValue("c2")
+        assertFalse(p2.isRead)
+        assertEquals(0, p2.pageIndex)
+        assertEquals(0, p2.verticalOffset)
+        assertEquals(5, p2.pageCount)
+        assertEquals(350L, p2.updatedAt)
+        val p3 = progress.getValue("c3")
+        assertFalse(p3.isRead)
+        assertEquals(0, p3.pageIndex)
+        assertEquals(4, p3.pageCount)
+
+        history = repository.listHistory().single()
+        assertEquals("c2", history.chapterId)
+        assertEquals(0, history.pageIndex)
+        assertEquals(0, history.verticalOffset)
+        assertEquals(300L, history.updatedAt)
+
+        // 从未有进度的章节取消已读：不创建进度行
+        now = 400L
+        repository.markChaptersRead(c, listOf(chapter("m1", "c4", pageCount = 5)), false)
+        assertNull(repository.getProgressForChapter("dongman", "c4"))
+        assertEquals(setOf("c1", "c2", "c3"), repository.getProgress("dongman", "m1").keys)
+
+        // 历史指向未被操作的章节时不受影响
+        val d = comic("m2", "另一部")
+        val d1 = chapter("m2", "d1", pageCount = 10)
+        repository.saveProgress(update(d, d1, pageIndex = 5, verticalOffset = 55, updatedAt = 500L))
+        now = 550L
+        repository.markChaptersRead(d, listOf(chapter("m2", "d2", pageCount = 5)), false)
+        val unaffected = repository.listHistory().first { it.mangaId == "m2" }
+        assertEquals("d1", unaffected.chapterId)
+        assertEquals(5, unaffected.pageIndex)
+        assertEquals(55, unaffected.verticalOffset)
+        assertEquals(500L, unaffected.updatedAt)
+    }
+
+    @Test
+    fun markChaptersReadEmptyOrBlankListIsNoOp() = runBlocking {
+        val c = comic("m1", "空批量")
+        now = 100L
+        repository.markChaptersRead(c, emptyList(), true)
+        repository.markChaptersRead(c, emptyList(), false)
+        repository.markChaptersRead(c, listOf(chapter("m1", "  "), chapter("m1", "")), true)
+        assertTrue(repository.getProgress("dongman", "m1").isEmpty())
+        assertTrue(repository.listHistory().isEmpty())
+    }
+
+    @Test
+    fun markChaptersReadDeduplicatesIdsAndAliasDelegates() = runBlocking {
+        val c = comic("m1", "去重")
+        val ch1 = chapter("m1", "c1", pageCount = 6)
+        val ch2 = chapter("m1", "c2", pageCount = 3)
+        now = 250L
+        repository.markAllChaptersRead(c, listOf(ch1, ch1, ch2, ch1), true)
+
+        val progress = repository.getProgress("dongman", "m1")
+        assertEquals(setOf("c1", "c2"), progress.keys)
+        assertEquals(2, progress.size)
+        assertTrue(progress.values.all { it.isRead })
+        assertTrue(progress.values.all { it.updatedAt == 250L })
+        assertEquals(6, progress.getValue("c1").pageCount)
+        assertEquals(5, progress.getValue("c1").pageIndex)
+        assertTrue(repository.listHistory().isEmpty())
+
+        now = 300L
+        repository.markAllChaptersRead(c, listOf(ch1, ch1, ch2), false)
+        val cleared = repository.getProgress("dongman", "m1")
+        assertEquals(setOf("c1", "c2"), cleared.keys)
+        assertTrue(cleared.values.all { !it.isRead && it.pageIndex == 0 && it.verticalOffset == 0 })
+        assertTrue(cleared.values.all { it.updatedAt == 300L })
+        assertTrue(repository.listHistory().isEmpty())
+    }
 }

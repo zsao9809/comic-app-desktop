@@ -756,4 +756,107 @@ class ReaderEntriesTest {
         assertNull(restoreVerticalPosition("a", 0, 0, trimmedEntries))
         assertNull(restoreVerticalPosition("a", 2, 0, trimmedEntries))
     }
+
+    // ---------------------------------------------------------------------
+    // shouldPreloadPreviousVertical
+    // ---------------------------------------------------------------------
+
+    @Test
+    fun `vertical previous prefetch triggers only near the start of the first loaded chapter`() {
+        // 0..2: A0..A2, 3: divider B, 4..8: B0..B4.
+        val entries = buildReaderEntries(listOf(loaded("a", 3), loaded("b", 5)))
+        assertEquals(9, entries.size)
+        assertTrue(entries[0] is PageEntry)
+        assertTrue(entries[3] is DividerEntry)
+
+        assertFalse(shouldPreloadPreviousVertical(emptyList(), firstVisibleIndex = 0))
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = -1))
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = -100))
+
+        // First loaded chapter is A; only its first page triggers by default (threshold = 1).
+        assertTrue(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 0))
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 1))
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 2))
+        // Divider before B and any B page never trigger loading before A.
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 3))
+        for (index in 4..8) {
+            assertFalse("index=$index", shouldPreloadPreviousVertical(entries, firstVisibleIndex = index))
+        }
+        // Out of range clamps to the last entry (a B page) -> false.
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 999))
+    }
+
+    @Test
+    fun `vertical previous prefetch honors thresholds and clamps past the end of a single chapter`() {
+        val entries = buildReaderEntries(listOf(loaded("a", 3)))
+        assertTrue(entries[0] is PageEntry)
+
+        assertTrue(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 0, threshold = 0))
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 1, threshold = 0))
+        assertTrue(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 1, threshold = 1))
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 2, threshold = 1))
+        assertTrue(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 2, threshold = 2))
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 2, threshold = -1))
+        // Past the end clamps to the last entry (A2), whose distance from the chapter start is 2.
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 999))
+        assertTrue(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 999, threshold = 2))
+    }
+
+    @Test
+    fun `vertical previous prefetch treats only a leading divider of the first chapter as a trigger`() {
+        // buildReaderEntries never puts a divider before the first loaded chapter: divider B sits
+        // after A and belongs to B, so it must not trigger loading the chapter before A.
+        val entries = buildReaderEntries(listOf(loaded("a", 2), loaded("b", 2)))
+        assertEquals(
+            listOf("page:a:0", "page:a:1", "divider:b", "page:b:0", "page:b:1"),
+            entries.map { it.key },
+        )
+        assertTrue(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 0))
+        assertTrue(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 1))
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 2)) // divider B
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 3)) // B0
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 4)) // B1
+
+        // A handcrafted leading divider whose chapterId equals the first loaded chapter sits
+        // directly before that chapter's pages and therefore counts as reaching its start.
+        val a = loaded("a", 2)
+        val b = loaded("b", 1)
+        val handcrafted = listOf(
+            DividerEntry(chapterId = "a", chapterIndex = 0, chapterTitle = "A"),
+            PageEntry("a", 0, 0, 2, a.pages[0]),
+            PageEntry("a", 0, 1, 2, a.pages[1]),
+            DividerEntry(chapterId = "b", chapterIndex = 1, chapterTitle = "B"),
+            PageEntry("b", 1, 0, 1, b.pages[0]),
+        )
+        assertTrue(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 0))
+        assertTrue(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 0, threshold = -1))
+        assertTrue(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 1))
+        assertFalse(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 2))
+        assertFalse(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 3)) // divider B
+        assertFalse(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 4))
+
+        val dividersOnly = listOf(
+            DividerEntry(chapterId = "a", chapterIndex = 0, chapterTitle = "A"),
+            DividerEntry(chapterId = "b", chapterIndex = 1, chapterTitle = "B"),
+        )
+        assertFalse(shouldPreloadPreviousVertical(dividersOnly, firstVisibleIndex = 0))
+        assertFalse(shouldPreloadPreviousVertical(dividersOnly, firstVisibleIndex = 1))
+    }
+
+    @Test
+    fun `vertical previous prefetch after prepending tracks the new first loaded chapter by key`() {
+        // Prepending P rebuilds entries as [P pages, divider A, A pages]; keys stay stable so the
+        // LazyColumn keeps its visible page, and the trigger now guards the start of P.
+        val entries = buildReaderEntries(listOf(loaded("p", 2), loaded("a", 3)))
+        assertEquals(
+            listOf("page:p:0", "page:p:1", "divider:a", "page:a:0", "page:a:1", "page:a:2"),
+            entries.map { it.key },
+        )
+        assertTrue(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 0))
+        assertTrue(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 1))
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 2)) // divider A
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 3)) // A0
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 5)) // A2
+        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 99))
+    }
 }

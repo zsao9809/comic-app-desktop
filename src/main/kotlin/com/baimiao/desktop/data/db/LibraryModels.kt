@@ -164,6 +164,14 @@ data class ChapterProgress(
     val isRead: Boolean get() = completed || markedRead
 }
 
+/** 阅读统计（对齐手机端个人页）：书架收藏数、已读完章节数、本周更新章节数与本周活跃天数。 */
+data class ReadingStats(
+    val libraryCount: Int,
+    val completedChapters: Int,
+    val chaptersThisWeek: Int,
+    val activeDaysThisWeek: Int = 0,
+)
+
 @Serializable
 data class SearchHistoryEntry(
     val query: String,

@@ -12,6 +12,8 @@ import com.baimiao.desktop.core.model.Paging
 import com.baimiao.desktop.core.model.PublicationStatus
 import com.baimiao.desktop.core.model.SearchFilters
 import com.baimiao.desktop.core.model.SourceCapabilities
+import com.baimiao.desktop.core.model.SourceEndpointKind
+import com.baimiao.desktop.core.model.SourceEndpointProbe
 import com.baimiao.desktop.core.model.SourceException
 import kotlinx.serialization.Serializable
 import okhttp3.FormBody
@@ -329,6 +331,41 @@ class DongmanSource(
             detailCache.clear()
         }
     }
+
+    override fun diagnosticEndpoints(): List<SourceEndpointProbe> = listOf(
+        SourceEndpointProbe(
+            id = "dongman-ranking",
+            name = "榜单接口",
+            url = "$baseUrl/ranking",
+            kind = SourceEndpointKind.API,
+            headers = mapOf("Accept-Language" to "zh-CN,zh;q=0.9"),
+        ),
+        SourceEndpointProbe(
+            id = "dongman-daily",
+            name = "日更接口",
+            url = "$baseUrl/dailySchedule",
+            kind = SourceEndpointKind.API,
+            headers = mapOf("Accept-Language" to "zh-CN,zh;q=0.9"),
+        ),
+        SourceEndpointProbe(
+            id = "dongman-web",
+            name = "咚漫官网",
+            url = "https://www.dongmanmanhua.cn/",
+            kind = SourceEndpointKind.API,
+        ),
+        SourceEndpointProbe(
+            id = "dongman-cdn",
+            name = "图片 CDN",
+            url = "https://cdn.dongmanmanhua.cn/",
+            kind = SourceEndpointKind.IMAGE,
+        ),
+        SourceEndpointProbe(
+            id = "dongman-sns-cdn",
+            name = "封面 CDN",
+            url = "https://cdn-sns.dongmanmanhua.cn/",
+            kind = SourceEndpointKind.IMAGE,
+        ),
+    )
 
     private suspend fun loadRanking(): List<Comic> {
         val now = clock()
