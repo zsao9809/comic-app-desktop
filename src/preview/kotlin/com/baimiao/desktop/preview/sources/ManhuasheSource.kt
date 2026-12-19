@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Preview-only Manhuashe source, ported from the Android app (MIT) and adapted to the desktop
  * [ComicSource] contract. Never compiled or packaged into release builds.
  */
-class ManhuasheSource(
+class ManhuasheSource internal constructor(
     private val client: OkHttpClient = defaultSourceHttpClient(),
     baseUrl: String = "https://www.311s.com",
     private val parser: ManhuasheParser = ManhuasheParser(),

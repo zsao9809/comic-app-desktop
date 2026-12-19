@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Preview-only CopyManga source, ported from the Android app (MIT) and adapted to the desktop
  * [ComicSource] contract. Never compiled or packaged into release builds.
  */
-class CopyMangaSource(
+class CopyMangaSource internal constructor(
     private val client: OkHttpClient = defaultSourceHttpClient(),
     apiBaseUrl: String = "https://api.copy4000.com/api/v3",
     webBaseUrl: String = "https://www.copy4000.com",

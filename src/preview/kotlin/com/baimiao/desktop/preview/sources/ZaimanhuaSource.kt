@@ -30,7 +30,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Preview-only Zaimanhua source, ported from the Android app (MIT) and adapted to the desktop
  * [ComicSource] contract. Never compiled or packaged into release builds.
  */
-class ZaimanhuaSource(
+class ZaimanhuaSource internal constructor(
     private val client: OkHttpClient = defaultSourceHttpClient(),
     baseUrl: String = "https://v4api.zaimanhua.com/app/v1",
     private val parser: ZaimanhuaParser = ZaimanhuaParser(),
