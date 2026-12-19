@@ -9,7 +9,6 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
-import okio.Path.Companion.toPath
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -74,10 +73,7 @@ class PreviewJmImageDownloaderTest {
 
     private fun newDomains(clock: () -> Long = { now }): JmDomainManager =
         JmDomainManager(
-            storageFile = tempFolder.root
-                .resolve("domains-${storageCounter++}.json")
-                .absolutePath
-                .toPath(),
+            storageFile = tempFolder.root.toPath().resolve("domains-${storageCounter++}.json"),
             clock = clock,
         )
 

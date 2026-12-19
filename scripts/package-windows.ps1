@@ -60,9 +60,14 @@ foreach ($installer in $installers) {
     Write-Host "Installer ($Edition): $target (from $($installer.FullName))"
 }
 
-# 3) Optional SBOM asset (same edition prefix).
+# 3) Optional SBOM asset (stable unversioned system name; per-edition when preview).
 if (-not [string]::IsNullOrWhiteSpace($SbomPath) -and (Test-Path $SbomPath)) {
-    $sbomTarget = Join-Path $dist "$baseName-sbom.spdx.json"
+    $sbomName = if ($Edition -eq "preview") {
+        "Baimiao-preview-windows-x64-sbom.spdx.json"
+    } else {
+        "Baimiao-windows-x64-sbom.spdx.json"
+    }
+    $sbomTarget = Join-Path $dist $sbomName
     Copy-Item $SbomPath $sbomTarget -Force
     Write-Host "SBOM: $sbomTarget"
 }

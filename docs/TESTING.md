@@ -34,7 +34,7 @@ CI 还会运行脚本校验 `dist/SHA256SUMS.txt` 与实际文件一致，并尽
 | 范围 | 测试文件 | 覆盖要点 |
 | --- | --- | --- |
 | 预览源解析 | `sources/ManhuasheParserTest.kt`、`ZaimanhuaParserTest.kt`、`CopyMangaParserTest.kt` | 页面/API 夹具解析、URL 归一化、章节/图片列表边界 |
-| 预览源行为 | `sources/ManhuasheSourceTest.kt`、`ZaimanhuaSourceTest.kt`、`CopyMangaSourceTest.kt`、`sources/PreviewImageHeadersTest.kt` | MockWebServer 请求/搜索/标签/章节/页、Referer/UA/错误映射、缓存与清缓存、5um.net Referer 注入 |
+| 预览源行为 | `sources/ManhuasheSourceTest.kt`、`ZaimanhuaSourceTest.kt`、`CopyMangaSourceTest.kt` | MockWebServer 请求/搜索/标签/章节/页、分页与设备头、来源能力与诊断端点、Referer/Accept-Language/UA/错误映射、缓存与在途不写回、5um.net Referer 注入 |
 | 演示书库 | `demo/DemoSourceTest.kt` | 离线原创虚构数据、分页/筛选/章节/页面、无网络与 `demoimg://` 资源、12 张 WebP 存在 |
 | JM 核心 | `jm/JmCoreCryptoTest.kt`、`JmCoreQueryTest.kt`、`JmCoreImageUrlTest.kt`、`JmCoreMapperTest.kt`、`JmCoreStripRulesTest.kt`、`JmCoreRateLimiterTest.kt`、`JmCoreDomainManagerTest.kt`、`JmCoreApiTest.kt`、`JmCoreSourceTest.kt` | 请求签名/AES 加解密、查询参数、条带规则、图片 URL/域名候选、映射、限流与超时、域名健康度持久化/排序/冷却/发现、API 错误与 cookie 隔离、来源能力/无下载/重置网络 |
 | JM 图片 | `jm/PreviewJmImageCodecTest.kt`、`PreviewJmImageDownloaderTest.kt`、`PreviewJmImageFetcherTest.kt`、`image/PreviewImageLoaderTest.kt` | 条带重排解码（真实小图夹具）、失败转移/Cookie 与请求头隔离、Coil fetcher 工厂注册顺序与 `jmimg://`/`demoimg://`/http 路由 |
