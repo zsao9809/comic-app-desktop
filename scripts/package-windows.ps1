@@ -30,16 +30,23 @@ $baseName = "Baimiao-$Version-windows-x64"
 # 1) Portable app image zip (jpackage app-image with bundled runtime).
 $appRoot = Join-Path $bundleRoot "app"
 if (Test-Path $appRoot) {
+    # Compose Desktop may place the jpackage image directly in "app" or in "app/<packageName>".
+    # Zip the image root so extracting yields Baimiao.exe / runtime at the top level.
+    $portableSource = $appRoot
+    $children = @(Get-ChildItem -Path $appRoot -Force)
+    if ($children.Count -eq 1 -and $children[0].PSIsContainer -and -not (Test-Path (Join-Path $appRoot "runtime"))) {
+        $portableSource = $children[0].FullName
+    }
     $portableZip = Join-Path $dist "$baseName-portable.zip"
-    Compress-Archive -Path (Join-Path $appRoot "*") -DestinationPath $portableZip -CompressionLevel Optimal
-    Write-Host "Portable zip: $portableZip"
+    Compress-Archive -Path (Join-Path $portableSource "*") -DestinationPath $portableZip -CompressionLevel Optimal
+    Write-Host "Portable zip: $portableZip (source: $portableSource)"
 } else {
     Write-Warning "No app image found at $appRoot; skipping portable zip"
 }
 
 # 2) MSI / EXE installers produced by jpackage. Find them regardless of subfolder layout.
-$installers = Get-ChildItem -Path $bundleRoot -Recurse -File -Include *.msi, *.exe |
-    Where-Object { $_.FullName -notlike "*\app\*" }
+$installers = Get-ChildItem -Path $bundleRoot -Recurse -File |
+    Where-Object { ($_.Extension -in @(".msi", ".exe")) -and ($_.FullName -notlike "*\app\*") }
 
 foreach ($installer in $installers) {
     $ext = $installer.Extension.ToLowerInvariant()

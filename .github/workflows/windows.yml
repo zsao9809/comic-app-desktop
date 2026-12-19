@@ -37,6 +37,15 @@ jobs:
         shell: pwsh
         run: ./gradlew --no-daemon --stacktrace test
 
+      - name: Publish test summary
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python scripts/test-summary.py | Tee-Object -FilePath build/test-summary.txt
+          if (Test-Path build/test-summary.md) { Get-Content build/test-summary.md | Add-Content -Path $env:GITHUB_STEP_SUMMARY }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Build release distribution and installers
         shell: pwsh
         run: ./gradlew --no-daemon --stacktrace packageReleaseDistributionForCurrentOS
@@ -59,7 +68,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-report
-          path: build/reports/tests/test
+          path: |
+            build/reports/tests/test
+            build/test-summary.md
           if-no-files-found: ignore
           retention-days: 7
 

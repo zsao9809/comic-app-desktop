@@ -154,8 +154,8 @@ fun trimLoadedSections(
         if (position < 0) break
         val distanceToStart = position
         val distanceToEnd = result.lastIndex - position
+        if (distanceToStart == 0 && distanceToEnd == 0) break
         result = when {
-            distanceToStart == 0 && distanceToEnd == 0 -> break
             distanceToStart == 0 -> result.subList(0, result.size - 1)
             distanceToEnd == 0 -> result.subList(1, result.size)
             distanceToStart > distanceToEnd -> result.subList(1, result.size)
@@ -218,7 +218,8 @@ fun horizontalPreloadUrls(
  *
  * - Negative index or no page entries: `false`. Indices past the end clamp to the last entry.
  * - Visible entry is a [DividerEntry]: `true` only if the divider belongs to the last loaded
- *   chapter (it marks the tail of the loaded content; the chapter after it is the one to load).
+ *   chapter (its pages follow immediately, so the viewport has reached the final loaded section
+ *   and the chapter after it can be prefetched). Dividers of earlier chapters return `false`.
  * - Visible entry is a [PageEntry]: `true` only when it belongs to the last loaded chapter and is
  *   at most [threshold] page steps away from that chapter's final page. Pages of earlier loaded
  *   chapters never trigger (their next chapter is already loaded).

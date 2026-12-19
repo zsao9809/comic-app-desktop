@@ -107,21 +107,23 @@ class BackupService(
         val text = exportJson()
         withContext(Dispatchers.IO) {
             val target = path.toAbsolutePath()
+            val displayName = target.fileName?.toString() ?: target.toString()
             var temp: Path? = null
             try {
                 val parent = target.parent
                 if (parent != null) Files.createDirectories(parent)
-                temp = Files.createTempFile(parent, "baimiao-backup-", ".tmp")
-                Files.writeString(temp, text, StandardCharsets.UTF_8)
+                val created = Files.createTempFile(parent, "baimiao-backup-", ".tmp")
+                temp = created
+                Files.writeString(created, text, StandardCharsets.UTF_8)
                 try {
-                    Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                    Files.move(created, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 } catch (_: AtomicMoveNotSupportedException) {
-                    Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING)
+                    Files.move(created, target, StandardCopyOption.REPLACE_EXISTING)
                 }
             } catch (e: IOException) {
-                throw BackupException("无法写入备份文件：${e.message ?: target.fileName.toString()}", e)
+                throw BackupException("无法写入备份文件：${e.message ?: displayName}", e)
             } finally {
-                temp?.let { runCatching { Files.deleteIfExists(it) } }
+                temp?.let { leftover -> runCatching { Files.deleteIfExists(leftover) } }
             }
         }
     }
@@ -159,54 +161,54 @@ class BackupService(
         snapshot.bookshelf.forEachIndexed { index, record ->
             val label = "书架第 ${index + 1} 项"
             requireBackup(record.comic.sourceId.isNotBlank() && record.comic.id.isNotBlank()) {
-                "$label缺少作品标识。"
+                "${label}缺少作品标识。"
             }
-            requireBackup(record.addedAt >= 0L && record.updatedAt >= 0L) { "$label包含无效时间戳。" }
+            requireBackup(record.addedAt >= 0L && record.updatedAt >= 0L) { "${label}包含无效时间戳。" }
         }
 
         snapshot.history.forEachIndexed { index, record ->
             val label = "历史记录第 ${index + 1} 项"
             requireBackup(
                 record.sourceId.isNotBlank() && record.mangaId.isNotBlank() && record.chapterId.isNotBlank(),
-            ) { "$label缺少必要标识。" }
+            ) { "${label}缺少必要标识。" }
             requireBackup(
                 record.pageCount >= 0 && record.pageIndex >= 0 && record.verticalOffset >= 0 && record.chapterIndex >= 0,
-            ) { "$label包含无效的阅读位置。" }
-            requireBackup(record.pageCount == 0 || record.pageIndex < record.pageCount) { "$label页码超出范围。" }
-            requireBackup(record.updatedAt >= 0L) { "$label包含无效时间戳。" }
+            ) { "${label}包含无效的阅读位置。" }
+            requireBackup(record.pageCount == 0 || record.pageIndex < record.pageCount) { "${label}页码超出范围。" }
+            requireBackup(record.updatedAt >= 0L) { "${label}包含无效时间戳。" }
         }
 
         snapshot.progress.forEachIndexed { index, record ->
             val label = "阅读进度第 ${index + 1} 项"
             requireBackup(
                 record.sourceId.isNotBlank() && record.chapterId.isNotBlank() && record.mangaId.isNotBlank(),
-            ) { "$label缺少必要标识。" }
+            ) { "${label}缺少必要标识。" }
             requireBackup(record.pageCount >= 0 && record.pageIndex >= 0 && record.verticalOffset >= 0) {
-                "$label包含无效的阅读位置。"
+                "${label}包含无效的阅读位置。"
             }
-            requireBackup(record.pageCount == 0 || record.pageIndex < record.pageCount) { "$label页码超出范围。" }
-            requireBackup(record.updatedAt >= 0L) { "$label包含无效时间戳。" }
+            requireBackup(record.pageCount == 0 || record.pageIndex < record.pageCount) { "${label}页码超出范围。" }
+            requireBackup(record.updatedAt >= 0L) { "${label}包含无效时间戳。" }
         }
 
         snapshot.comicCache.forEachIndexed { index, record ->
             val label = "作品缓存第 ${index + 1} 项"
             requireBackup(record.comic.sourceId.isNotBlank() && record.comic.id.isNotBlank()) {
-                "$label缺少作品标识。"
+                "${label}缺少作品标识。"
             }
-            requireBackup(record.updatedAt >= 0L) { "$label包含无效时间戳。" }
+            requireBackup(record.updatedAt >= 0L) { "${label}包含无效时间戳。" }
             record.chapters.forEachIndexed { chapterIndex, chapter ->
-                val chapterLabel = "$label的章节第 ${chapterIndex + 1} 项"
+                val chapterLabel = "${label}的章节第 ${chapterIndex + 1} 项"
                 requireBackup(
                     chapter.sourceId.isNotBlank() && chapter.id.isNotBlank() && chapter.mangaId.isNotBlank(),
-                ) { "$chapterLabel缺少必要标识。" }
-                requireBackup(chapter.pageCount >= 0) { "$chapterLabel页数无效。" }
+                ) { "${chapterLabel}缺少必要标识。" }
+                requireBackup(chapter.pageCount >= 0) { "${chapterLabel}页数无效。" }
             }
         }
 
         snapshot.searchHistory.forEachIndexed { index, entry ->
             val label = "搜索历史第 ${index + 1} 项"
-            requireBackup(entry.query.isNotBlank()) { "$label关键词为空。" }
-            requireBackup(entry.searchedAt >= 0L) { "$label包含无效时间戳。" }
+            requireBackup(entry.query.isNotBlank()) { "${label}关键词为空。" }
+            requireBackup(entry.searchedAt >= 0L) { "${label}包含无效时间戳。" }
         }
     }
 

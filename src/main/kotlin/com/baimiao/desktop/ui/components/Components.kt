@@ -42,6 +42,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.zIndex
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -50,7 +54,14 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -611,6 +622,78 @@ fun MangaCover(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+    }
+}
+
+/**
+ * In-window modal confirmation with a 4dp paper panel, explicit Snackbar-safe colors and Esc handling.
+ * Render it from inside a root Box (ideally as the last child) so it overlays the whole screen.
+ */
+@Composable
+fun BaimiaoConfirmDialog(
+    title: String,
+    message: String,
+    onConfirm: () -> Unit,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    confirmText: String = "确定",
+    dismissText: String = "取消",
+    dangerous: Boolean = false,
+) {
+    val colors = BaimiaoTheme.colors
+    val focus = remember { FocusRequester() }
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val panelInteraction = remember { MutableInteractionSource() }
+    val panelShape = RoundedCornerShape(6.dp)
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .zIndex(50f)
+            .background(colors.scrim.copy(alpha = 0.44f))
+            .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismissRequest)
+            .focusRequester(focus)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                    onDismissRequest()
+                    true
+                } else {
+                    false
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(24.dp)
+                .widthIn(max = 460.dp)
+                .shadow(10.dp, panelShape)
+                .clip(panelShape)
+                .background(colors.paperRaised)
+                .border(0.6.dp, colors.rule, panelShape)
+                .clickable(interactionSource = panelInteraction, indication = null, onClick = {})
+                .padding(22.dp),
+        ) {
+            Text(title, style = BaimiaoType.headlineSmall, color = colors.ink)
+            Spacer(Modifier.height(10.dp))
+            Text(message, style = BaimiaoType.bodyMedium, color = colors.inkMuted)
+            Spacer(Modifier.height(20.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BaimiaoButton(text = dismissText, onClick = onDismissRequest, primary = false, minHeight = 40.dp)
+                BaimiaoButton(
+                    text = confirmText,
+                    onClick = onConfirm,
+                    primary = !dangerous,
+                    danger = dangerous,
+                    minHeight = 40.dp,
+                )
+            }
         }
     }
 }
