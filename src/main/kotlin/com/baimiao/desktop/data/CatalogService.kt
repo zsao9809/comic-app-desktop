@@ -13,6 +13,7 @@ import com.baimiao.desktop.data.download.DownloadStore
 import com.baimiao.desktop.data.download.DownloadTask
 import com.baimiao.desktop.data.source.SourceRegistry
 import kotlinx.coroutines.CancellationException
+import java.io.File
 
 data class DetailData(
     val comic: Comic,
@@ -24,7 +25,7 @@ data class DetailData(
 data class ReaderPage(
     val index: Int,
     val imageUrl: String,
-    val localFile: java.io.File? = null,
+    val localFile: File? = null,
 ) {
     val model: Any get() = localFile ?: imageUrl
     val isLocal: Boolean get() = localFile != null
@@ -109,21 +110,17 @@ class CatalogService(
     ): List<ReaderPage> {
         val persisted = runCatching { downloads.findTaskPages(sourceId, mangaId, chapterId) }.getOrNull().orEmpty()
         val localByIndex = persisted.associateBy { it.pageIndex }
-        val allLocal = persisted.isNotEmpty() && persisted.all { page ->
-            page.localPath?.let { path -> java.io.File(path).let { it.isFile && it.length() > 0L } } == true
-        }
+        val allLocal = persisted.isNotEmpty() && persisted.all { page -> existingLocalFile(page.localPath) != null }
         if (allLocal) {
             return persisted.sortedBy { it.pageIndex }.map { page ->
-                ReaderPage(index = page.pageIndex, imageUrl = page.imageUrl, localFile = java.io.File(page.localPath!!))
+                ReaderPage(index = page.pageIndex, imageUrl = page.imageUrl, localFile = existingLocalFile(page.localPath))
             }
         }
         return try {
             val remote = sources.require(sourceId).pages(chapterId, dataSaver)
             if (remote.isEmpty()) throw SourceException.NotFound()
             remote.map { page ->
-                val local = localByIndex[page.index]?.let { saved ->
-                    saved.localPath?.let(::java.io.File)?.takeIf { it.isFile && it.length() > 0L }
-                }
+                val local = existingLocalFile(localByIndex[page.index]?.localPath)
                 ReaderPage(index = page.index, imageUrl = page.imageUrl, localFile = local)
             }
         } catch (cancellation: CancellationException) {
@@ -131,14 +128,16 @@ class CatalogService(
         } catch (error: Throwable) {
             if (persisted.isNotEmpty()) {
                 persisted.sortedBy { it.pageIndex }.map { page ->
-                    val local = page.localPath?.let(::java.io.File)?.takeIf { it.isFile && it.length() > 0L }
-                    ReaderPage(index = page.pageIndex, imageUrl = page.imageUrl, localFile = local)
+                    ReaderPage(index = page.pageIndex, imageUrl = page.imageUrl, localFile = existingLocalFile(page.localPath))
                 }
             } else {
                 throw error
             }
         }
     }
+
+    private fun existingLocalFile(path: String?): File? =
+        path?.let { File(it) }?.takeIf { it.isFile && it.length() > 0L }
 
     suspend fun cacheComic(comic: Comic, chapters: List<Chapter>) {
         library.upsertComicCache(comic, chapters)
