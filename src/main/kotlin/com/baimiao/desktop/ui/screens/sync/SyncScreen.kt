@@ -232,8 +232,9 @@ fun SyncScreen(
         serverUrl = serverUrl.trim(),
         username = username.trim(),
         password = password,
-        remoteDir = remoteDir.trim().ifEmpty { "Baimiao" },
-        fileName = fileName.trim().ifEmpty { "baimiao-sync.json" },
+        // Empty remoteDir means the serverUrl root (protocol §5.2); do not substitute a default here.
+        remoteDir = remoteDir,
+        fileName = fileName,
     )
 
     fun validate(config: WebDavConfig): String? = when {

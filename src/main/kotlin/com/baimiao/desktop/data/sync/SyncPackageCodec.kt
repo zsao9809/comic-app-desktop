@@ -61,12 +61,15 @@ class SyncPackageCodec {
     fun decode(text: String): SyncPackage {
         if (text.length.toLong() > MAX_SYNC_BYTES) throw tooLarge()
         if (text.toByteArray(Charsets.UTF_8).size.toLong() > MAX_SYNC_BYTES) throw tooLarge()
+        rejectExcessiveNesting(text)
         val rootElement = try {
             json.parseToJsonElement(text)
         } catch (e: SerializationException) {
             throw SyncException("同步文件格式错误：不是有效的 JSON", e)
         } catch (e: IllegalArgumentException) {
             throw SyncException("同步文件格式错误：不是有效的 JSON", e)
+        } catch (e: StackOverflowError) {
+            throw SyncException("同步文件格式错误：JSON 嵌套层级过深", e)
         }
         val root = rootElement as? JsonObject ?: fail("顶层必须是 JSON 对象")
 
@@ -450,8 +453,41 @@ class SyncPackageCodec {
 
     private fun fail(detail: String): Nothing = throw SyncException("同步文件格式错误：$detail")
 
+    /**
+     * Cheap pre-scan so deeply nested JSON cannot overflow the parser stack before validation.
+     * Braces/brackets inside strings and escaped characters are ignored.
+     */
+    private fun rejectExcessiveNesting(text: String) {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (ch in text) {
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '{', '[' -> {
+                    depth += 1
+                    if (depth > MAX_JSON_DEPTH) {
+                        throw SyncException("同步文件格式错误：JSON 嵌套层级过深")
+                    }
+                }
+                '}', ']' -> if (depth > 0) depth -= 1
+            }
+        }
+    }
+
     companion object {
         const val MAX_BYTES: Long = MAX_SYNC_BYTES
+        private const val MAX_JSON_DEPTH: Int = 64
 
         private val json = Json {
             isLenient = false

@@ -856,6 +856,14 @@ class SyncPackageCodecTest {
     }
 
     @Test
+    fun rejectsDeeplyNestedJsonWithReadableErrorInsteadOfStackOverflow() {
+        val nested = "[".repeat(5000) + "]".repeat(5000)
+        val json = envelope(tables = """{"bookshelf":$nested}""")
+        val error = expectInvalid(json, "deep nesting")
+        assertTrue(error.message.orEmpty().contains("嵌套"))
+    }
+
+    @Test
     fun enforces32MiBBoundOnDecode() {
         val oversized = " ".repeat((MAX_SYNC_BYTES + 1L).toInt())
         val error = expectInvalid(oversized, "oversized")
@@ -873,5 +881,14 @@ class SyncPackageCodecTest {
         val multibyte = "中".repeat(multiByteOverhead.toInt())
         val multiError = expectInvalid(multibyte, "multibyte oversized")
         assertTrue(multiError.message.orEmpty().contains("过大"))
+
+        // 恰好 32 MiB（UTF-8 字节数）应被接受，再多 1 字节拒绝
+        val base = envelope(tables = "{}", summary = null, exportedAt = null)
+        val padding = (MAX_SYNC_BYTES - base.toByteArray(Charsets.UTF_8).size.toLong()).toInt()
+        val exact = base + " ".repeat(padding)
+        assertEquals(MAX_SYNC_BYTES, exact.toByteArray(Charsets.UTF_8).size.toLong())
+        assertEquals(SYNC_FORMAT, codec.decode(exact).format)
+        val exactError = expectInvalid(exact + " ", "exact + 1")
+        assertTrue(exactError.message.orEmpty().contains("过大"))
     }
 }

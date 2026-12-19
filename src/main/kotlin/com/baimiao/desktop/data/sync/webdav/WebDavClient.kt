@@ -14,6 +14,9 @@ import okhttp3.Response
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -150,7 +153,18 @@ class OkHttpWebDavClient(
             }
             output.write(buffer, 0, read)
         }
-        return String(output.toByteArray(), Charsets.UTF_8)
+        return decodeUtf8Strict(output.toByteArray())
+    }
+
+    private fun decodeUtf8Strict(bytes: ByteArray): String {
+        val decoder = Charsets.UTF_8.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+        return try {
+            decoder.decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (e: CharacterCodingException) {
+            throw WebDavException("同步文件不是有效的 UTF-8 文本。", e)
+        }
     }
 
     private fun newRequest(config: WebDavConfig, url: HttpUrl): Request.Builder =

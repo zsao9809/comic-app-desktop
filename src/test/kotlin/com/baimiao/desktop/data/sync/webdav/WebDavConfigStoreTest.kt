@@ -275,4 +275,12 @@ class WebDavConfigStoreTest {
         val expected = System.getProperty("os.name").orEmpty().lowercase().contains("win")
         assertEquals(expected, isWindowsPlatform())
     }
+
+    @Test
+    fun webDavConfigToStringNeverExposesPassword() {
+        val config = sampleConfig(password = "top-secret-password")
+        val text = config.toString()
+        assertFalse(text.contains("top-secret-password"))
+        assertTrue(text.contains("<redacted>"))
+    }
 }

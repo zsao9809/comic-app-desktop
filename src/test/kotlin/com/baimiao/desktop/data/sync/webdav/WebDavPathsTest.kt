@@ -156,6 +156,9 @@ class WebDavPathsTest {
             "a\nb",
             "a\rb",
             "a\u007fb",
+            "a\u0080b",
+            "a\u0085b",
+            "a\u009fb",
         )
         for (dir in invalid) {
             expectWebDavException { WebDavPaths.normalize(config(remoteDir = dir)) }
@@ -180,6 +183,7 @@ class WebDavPathsTest {
             "a\tb.json",
             "a\nb.json",
             "a\u007fb.json",
+            "a\u0085b.json",
         )
         for (name in invalid) {
             expectWebDavException { WebDavPaths.normalize(config(fileName = name)) }

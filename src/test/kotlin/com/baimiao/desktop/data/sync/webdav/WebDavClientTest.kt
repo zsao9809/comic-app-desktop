@@ -441,6 +441,17 @@ class WebDavClientTest {
     }
 
     @Test(timeout = 30_000L)
+    fun downloadRejectsInvalidUtf8InsteadOfReplacingCharacters() = runBlocking {
+        val invalid = byteArrayOf('{'.code.toByte(), 0xFF.toByte(), 0xFE.toByte(), '}'.code.toByte())
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(okio.Buffer().write(invalid)),
+        )
+        val error = webDavError { client().download(config()) }
+        assertTrue(error.message.orEmpty().contains("UTF-8"))
+        assertNoSecretInMessage(error.message)
+    }
+
+    @Test(timeout = 30_000L)
     fun networkFailureMapsToReadableErrorWithoutSecrets() = runBlocking {
         val deadServer = MockWebServer()
         deadServer.useHttps(serverCertificates.sslSocketFactory(), false)

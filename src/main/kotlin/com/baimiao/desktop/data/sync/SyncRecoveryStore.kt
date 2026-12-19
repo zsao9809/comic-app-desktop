@@ -11,13 +11,17 @@ import java.nio.file.StandardCopyOption
  * Local recovery snapshots for overwrite import (protocol §7.3 / B8).
  *
  * Layout: `latest.json` (most recent snapshot) and `previous.json` (previously rotated snapshot),
- * both in the same `baimiao-sync` v1 JSON text format as exported packages. New content and the
- * rotated copy are fully staged in temporary files before any atomic move. If directory creation,
- * staging, rotating `previous.json` or replacing `latest.json` fails, the previous `latest.json`
- * (and any existing `previous.json`) is left untouched and a [SyncException] is thrown. Callers
- * write the snapshot before clearing local tables, so a failure aborts the whole overwrite import.
+ * both in the same `baimiao-sync` v1 JSON text format as exported packages. New content, the old
+ * latest and any previous snapshot are fully staged in temporary files before any move. If
+ * installing the new `latest.json` fails after `previous.json` was rotated, the old
+ * `previous.json` is restored before the error is rethrown. Any failure leaves `latest.json`
+ * pointing at the previous snapshot and a [SyncException] is thrown. Callers write the snapshot
+ * before clearing local tables, so a failure aborts the whole overwrite import.
  */
-class SyncRecoveryStore(private val directory: Path) {
+class SyncRecoveryStore(
+    private val directory: Path,
+    private val moveFile: (Path, Path) -> Unit = { source, target -> moveRecoveryFile(source, target) },
+) {
 
     val latestFile: Path get() = directory.resolve(LATEST_NAME)
     val previousFile: Path get() = directory.resolve(PREVIOUS_NAME)
@@ -25,7 +29,8 @@ class SyncRecoveryStore(private val directory: Path) {
     fun saveSnapshot(jsonText: String) {
         val bytes = jsonText.toByteArray(StandardCharsets.UTF_8)
         var newTemp: Path? = null
-        var previousTemp: Path? = null
+        var oldLatestTemp: Path? = null
+        var oldPreviousTemp: Path? = null
         try {
             Files.createDirectories(directory)
             val latest = latestFile
@@ -35,17 +40,45 @@ class SyncRecoveryStore(private val directory: Path) {
             newTemp = stagedNew
             writeSynced(stagedNew, bytes)
 
-            if (Files.exists(latest)) {
-                val oldBytes = Files.readAllBytes(latest)
-                val stagedPrevious = Files.createTempFile(directory, ".previous-", ".tmp")
-                previousTemp = stagedPrevious
-                writeSynced(stagedPrevious, oldBytes)
-                atomicMove(stagedPrevious, previous)
-                previousTemp = null
-            }
+            val latestExists = Files.exists(latest)
+            val previousExists = Files.exists(previous)
 
-            atomicMove(stagedNew, latest)
-            newTemp = null
+            if (latestExists) {
+                val stagedOldLatest = Files.createTempFile(directory, ".rotate-", ".tmp")
+                oldLatestTemp = stagedOldLatest
+                writeSynced(stagedOldLatest, Files.readAllBytes(latest))
+
+                if (previousExists) {
+                    val stagedOldPrevious = Files.createTempFile(directory, ".previous-backup-", ".tmp")
+                    oldPreviousTemp = stagedOldPrevious
+                    writeSynced(stagedOldPrevious, Files.readAllBytes(previous))
+                }
+
+                // Rotate old latest into previous.
+                moveFile(stagedOldLatest, previous)
+                oldLatestTemp = null
+
+                try {
+                    moveFile(stagedNew, latest)
+                    newTemp = null
+                } catch (e: Exception) {
+                    // Roll back the previous.json rotation so the old snapshot set stays intact.
+                    try {
+                        if (previousExists && oldPreviousTemp != null) {
+                            moveFile(oldPreviousTemp!!, previous)
+                            oldPreviousTemp = null
+                        } else if (!previousExists) {
+                            Files.deleteIfExists(previous)
+                        }
+                    } catch (rollbackError: Exception) {
+                        e.addSuppressed(rollbackError)
+                    }
+                    throw e
+                }
+            } else {
+                moveFile(stagedNew, latest)
+                newTemp = null
+            }
         } catch (e: SyncException) {
             throw e
         } catch (e: Exception) {
@@ -55,7 +88,8 @@ class SyncRecoveryStore(private val directory: Path) {
             )
         } finally {
             runCatching { newTemp?.let { Files.deleteIfExists(it) } }
-            runCatching { previousTemp?.let { Files.deleteIfExists(it) } }
+            runCatching { oldLatestTemp?.let { Files.deleteIfExists(it) } }
+            runCatching { oldPreviousTemp?.let { Files.deleteIfExists(it) } }
         }
     }
 
@@ -67,21 +101,21 @@ class SyncRecoveryStore(private val directory: Path) {
         }
     }
 
-    private fun atomicMove(source: Path, target: Path) {
-        try {
-            Files.move(
-                source,
-                target,
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
-            )
-        } catch (e: AtomicMoveNotSupportedException) {
-            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
-
     companion object {
         const val LATEST_NAME: String = "latest.json"
         const val PREVIOUS_NAME: String = "previous.json"
+    }
+}
+
+private fun moveRecoveryFile(source: Path, target: Path) {
+    try {
+        Files.move(
+            source,
+            target,
+            StandardCopyOption.ATOMIC_MOVE,
+            StandardCopyOption.REPLACE_EXISTING,
+        )
+    } catch (_: AtomicMoveNotSupportedException) {
+        Files.move(source, target, StandardCopyOption.REPLACE_EXISTING)
     }
 }

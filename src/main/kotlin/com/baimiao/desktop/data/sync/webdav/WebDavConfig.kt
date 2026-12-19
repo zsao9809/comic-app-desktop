@@ -10,7 +10,12 @@ data class WebDavConfig(
     val password: String,
     val remoteDir: String = WebDavPaths.DEFAULT_REMOTE_DIR,
     val fileName: String = WebDavPaths.DEFAULT_FILE_NAME,
-)
+) {
+    /** Never expose the password through logs, assertion messages or crash dumps. */
+    override fun toString(): String =
+        "WebDavConfig(serverUrl=$serverUrl, username=$username, password=<redacted>, " +
+            "remoteDir=$remoteDir, fileName=$fileName)"
+}
 
 /** WebDAV 配置/传输失败，消息为可直接展示的中文说明，不包含密码或 Authorization。 */
 class WebDavException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -115,7 +120,7 @@ object WebDavPaths {
             if (segment == "." || segment == "..") {
                 throw WebDavException("远程目录路径不能包含 . 或 .. 段。")
             }
-            if (segment.any { it == '\\' || it.code < 0x20 || it.code == 0x7f }) {
+            if (segment.any { it == '\\' || Character.isISOControl(it) }) {
                 throw WebDavException("远程目录不能包含反斜杠或控制字符。")
             }
         }
@@ -132,7 +137,7 @@ object WebDavPaths {
         if (raw.contains('/') || raw.contains('\\')) {
             throw WebDavException("同步文件名不能包含斜杠或反斜杠。")
         }
-        if (raw.any { it.code < 0x20 || it.code == 0x7f }) {
+        if (raw.any { Character.isISOControl(it) }) {
             throw WebDavException("同步文件名不能包含控制字符。")
         }
     }
