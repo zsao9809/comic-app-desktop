@@ -188,10 +188,12 @@ class SyncService(
             exportPackageJson()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: SyncException) {
-            throw SyncException(partialUploadFailureMessage(e.message ?: "生成同步包失败。"), e)
         } catch (e: Exception) {
-            throw SyncException(partialUploadFailureMessage(e.message ?: "生成同步包失败。"), e)
+            val detail = e.message ?: "生成同步包失败"
+            throw SyncException(
+                "本地已合并，但生成待上传同步包失败（${detail}）；请检查本地数据大小是否超过 32 MiB 后重试“上传云端”或再次同步。",
+                e,
+            )
         }
 
         try {

@@ -23,6 +23,8 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -140,12 +142,12 @@ internal object SyncStrings {
 
     const val confirmClearTitle = "清空本地同步数据？"
     const val confirmClearBody =
-        "将清空本机书架、历史和阅读进度（不影响搜索记录、设置、离线下载、缓存和云端文件）。之后若执行上传云端或双向同步，云端三表也会被清空。确定继续？"
+        "将清空本机书架、历史和阅读进度（不影响搜索记录、设置、离线下载、缓存和云端文件）。之后若执行上传云端，云端三表会被空数据覆盖；若执行双向同步，云端旧记录会重新导入本机。确定继续？"
     const val confirmClearAction = "确认清空"
     const val cancel = "取消"
 
     const val configSavedMessage = "WebDAV 配置已保存，后续同步操作将直接使用已保存凭据。"
-    const val testSuccess = "连接成功，账号与目录可访问。"
+    const val testSuccess = "连接成功，地址与账号认证通过。"
     const val needSavedConfig = "请先保存 WebDAV 配置"
     const val validationServerUrl = "请填写 WebDAV 地址。"
     const val validationUsername = "请填写 WebDAV 用户名。"
@@ -199,11 +201,12 @@ fun SyncScreen(
     onBack: () -> Unit,
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onBusyChange: (Boolean) -> Unit = {},
 ) {
     val colors = BaimiaoTheme.colors
     val scope = rememberCoroutineScope()
     val latestOnMessage = rememberUpdatedState(onMessage)
-
+    val latestOnBusyChange = rememberUpdatedState(onBusyChange)
     val loadedConfigResult = remember { runCatching { container.syncService.loadWebDavConfig() } }
     val initialConfig = loadedConfigResult.getOrNull()
 
@@ -228,9 +231,16 @@ fun SyncScreen(
         )
     }
 
+    LaunchedEffect(busy != null) {
+        latestOnBusyChange.value(busy != null)
+    }
+    DisposableEffect(Unit) {
+        onDispose { latestOnBusyChange.value(false) }
+    }
+
     fun currentConfig(): WebDavConfig = WebDavConfig(
         serverUrl = serverUrl.trim(),
-        username = username.trim(),
+        username = username,
         password = password,
         // Empty remoteDir means the serverUrl root (protocol §5.2); do not substitute a default here.
         remoteDir = remoteDir,
@@ -315,7 +325,9 @@ fun SyncScreen(
         scope.launch {
             var failure: Throwable? = null
             try {
-                container.syncService.testConnection(config)
+                withContext(Dispatchers.IO) {
+                    container.syncService.testConnection(config)
+                }
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
@@ -345,7 +357,7 @@ fun SyncScreen(
             var result: SyncOperationResult? = null
             var failure: Throwable? = null
             try {
-                result = block()
+                result = withContext(Dispatchers.IO) { block() }
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
@@ -530,7 +542,7 @@ fun SyncScreen(
 
     SettingsSubpage(
         title = SyncStrings.title,
-        onBack = onBack,
+        onBack = { if (busy == null) onBack() },
         modifier = modifier.testTag("sync_screen"),
         maxWidth = 900.dp,
         overlay = {

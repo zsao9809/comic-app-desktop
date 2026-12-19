@@ -108,7 +108,7 @@ private object OnboardingStrings {
     const val NOTICE_TITLE = "内容声明"
     const val OFFICIAL_NOTICE =
         "默认内容源为咚漫官网公开的免费章节，可选 MangaDex 公共 API。白描不托管漫画，也不内置非官方聚合站点。\n" +
-            "阅读记录与下载只保存在这台设备上，可随时清除。"
+            "阅读记录与下载默认只保存在本机，可随时清除；只有你主动配置 WebDAV 并执行同步/上传时，书架、历史与阅读进度才会发送到你指定的服务器。"
     const val PREVIEW_BADGE = "含非官方预览源"
     const val PREVIEW_NOTICE_TITLE = "预览版附加说明"
     const val PREVIEW_NOTICE =

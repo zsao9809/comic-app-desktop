@@ -147,6 +147,7 @@ fun BaimiaoApp(
             var snackbarId by remember { mutableIntStateOf(0) }
             var pendingImport by remember { mutableStateOf<File?>(null) }
             var importing by remember { mutableStateOf(false) }
+            var syncBusy by remember { mutableStateOf(false) }
             val tasks by container.downloadManager.tasks.collectAsState()
 
             val showMessage: (String) -> Unit = { message ->
@@ -208,7 +209,7 @@ fun BaimiaoApp(
                             val top = stack.lastOrNull()
                             when {
                                 event.isCtrlPressed && event.key == Key.O -> {
-                                    if (!importing && pendingImport == null) chooseBackupFile()
+                                    if (!syncBusy && !importing && pendingImport == null) chooseBackupFile()
                                     true
                                 }
                                 event.key == Key.F11 && top is OverlayDestination.Reader -> {
@@ -230,6 +231,7 @@ fun BaimiaoApp(
                             settings.onboardingComplete &&
                             pendingImport == null &&
                             !importing &&
+                            !syncBusy &&
                             stack.isNotEmpty()
                         ) {
                             stack.removeLastOrNull()
@@ -406,6 +408,7 @@ fun BaimiaoApp(
                             onBack = { stack.removeLastOrNull() },
                             onMessage = showMessage,
                             modifier = Modifier.fillMaxSize(),
+                            onBusyChange = { syncBusy = it },
                         )
                     }
                 }
@@ -519,7 +522,7 @@ private fun Sidebar(
                     style = BaimiaoType.labelSmall,
                     color = colors.inkFaint,
                 )
-                Text("数据仅保存在本机", style = BaimiaoType.labelSmall, color = colors.inkFaint)
+                Text("默认仅保存在本机", style = BaimiaoType.labelSmall, color = colors.inkFaint)
                 Spacer(Modifier.height(4.dp))
                 Text("v${AppInfo.version}", style = BaimiaoType.labelSmall, color = colors.inkFaint)
             }

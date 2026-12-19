@@ -111,7 +111,7 @@ private object SettingsStrings {
     const val syncOpenDesc = "配置 WebDAV，双向同步、上传云端或下载合并，以及导出、导入、覆盖导入与清空本地同步数据。"
 
     const val sectionAbout = "关于与隐私"
-    const val aboutTagline = "仅存本机 · 无账号 · 无广告 · 无遥测"
+    const val aboutTagline = "默认仅存本机 · 主动同步才上传 · 无账号 · 无广告 · 无遥测"
     const val aboutVersionTitle = "版本"
     const val aboutDataTitle = "数据位置"
     const val aboutLicenseTitle = "开源与字体许可"

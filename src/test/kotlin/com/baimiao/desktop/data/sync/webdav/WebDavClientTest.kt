@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
@@ -52,6 +53,7 @@ class WebDavClientTest {
     private fun tlsHttpClient(): OkHttpClient =
         OkHttpClient.Builder()
             .proxy(Proxy.NO_PROXY)
+            .protocols(listOf(Protocol.HTTP_1_1))
             .sslSocketFactory(clientCertificates.sslSocketFactory(), clientCertificates.trustManager)
             // Intentionally enabled on the injected client: OkHttpWebDavClient must force it off.
             .followRedirects(true)

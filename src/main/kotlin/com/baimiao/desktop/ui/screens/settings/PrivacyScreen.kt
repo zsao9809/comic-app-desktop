@@ -45,26 +45,26 @@ internal object PrivacyStrings {
     const val noticesTitle = "第三方声明"
     const val fontLicenseTitle = "字体许可 · Baimiao Serif（SIL OFL 1.1）"
     const val dataTitle = "数据目录与仓库"
-    const val dataDesc = "以上说明同样适用于当前本机数据目录；应用不会向任何自建服务器上传数据。"
+    const val dataDesc = "以上说明同样适用于当前本机数据目录；除非你主动使用 WebDAV 同步/上传，应用不会向任何自建服务器发送阅读数据。"
     const val openRepo = "打开发布仓库"
     const val openRepoFailedPrefix = "无法打开浏览器，请手动访问："
 
     val fallbackPrivacy = """
 # 白描桌面版 · 隐私说明
 
-白描是一个本地优先的漫画阅读器。没有账号，没有广告，没有统计或崩溃分析 SDK，也不会上传你的书架、阅读历史、搜索记录或阅读进度。
+白描是一个本地优先的漫画阅读器。没有账号，没有广告，没有统计或崩溃分析 SDK；数据默认只保存在本机，也不会自动上传。可选的 WebDAV 同步默认关闭，只有你主动配置并点击相关操作时才会访问你指定的服务器。
 
 ## 数据保存在哪里
 
-所有应用数据都保存在本机用户目录下的 `Baimiao` 文件夹，包括 SQLite 数据库（`baimiao.db`、`downloads.db`）、设置文件（`settings.json`）、离线下载页面（`downloads/`）和图片缓存（`image-cache/`）。卸载应用不会自动删除这个目录里的个人数据；如需彻底清除，请在关闭应用后手动删除该目录。
+所有应用数据都保存在本机用户目录下的 `Baimiao` 文件夹，包括 SQLite 数据库（`baimiao.db`、`downloads.db`）、设置文件（`settings.json`）、离线下载页面（`downloads/`）、图片缓存（`image-cache/`）、WebDAV 配置与加密凭据（`webdav.json`）以及覆盖导入前的本地恢复快照（`recovery/`）。卸载应用不会自动删除这个目录里的个人数据；如需彻底清除，请在关闭应用后手动删除该目录。
 
 ## 网络请求
 
-只有在应用内浏览、搜索、打开作品详情、在线阅读或下载章节时，才会向对应内容源及其图片 CDN 发起请求。请求携带通用 User-Agent 与 `zh-CN` 语言偏好；应用不接入任何第三方统计、广告或崩溃上报服务，也没有遥测开关需要关闭。
+只有你主动浏览、搜索、打开作品详情、在线阅读或下载章节时，应用才会向对应内容源及其图片 CDN 发起请求。WebDAV 同步仅在手动触发时访问你配置的服务器，且只发送书架、历史与章节阅读进度三张表；不上传搜索记录、设置、离线下载、图片缓存或成人内容确认。WebDAV 密码仅保存在本机并受系统加密保护（Windows DPAPI），不进入同步包、导出文件、云端文件或日志。
 
 ## 备份
 
-你可以手动导出或导入本地 JSON 备份。备份文件由你自行保管，可能包含书架、历史、章节进度、搜索记录与设置；离线图片文件不在 JSON 备份中。应用不会自动上传备份到任何服务器。
+同步与导出使用 `baimiao-sync` v1 三表 JSON（书架、历史、阅读进度），不包含离线下载、图片缓存、搜索记录、设置与 WebDAV 凭据。覆盖导入前会自动写入本地 `recovery/` 恢复快照；离线图片文件不会进入 JSON 包。旧版完整备份仅保留导入兼容。
 
 ## 内容与版权
 
@@ -80,8 +80,9 @@ internal object PrivacyStrings {
 - Coil 3 — Apache-2.0
 - Jsoup — MIT
 - SQLite JDBC (Xerial) — Apache-2.0
-- JNA — Apache-2.0 / LGPL-2.1（本项目按 Apache-2.0 使用）
+- JNA / JNA Platform — Apache-2.0 / LGPL-2.1（本项目按 Apache-2.0 使用；用于防休眠、网络计费与 Windows DPAPI 凭据保护）
 - JUnit 4 / MockWebServer（测试）— EPL-1.0 / Apache-2.0
+- OkHttp TLS（测试依赖）— Apache-2.0
 """.trimIndent()
 
     const val fallbackOfl =

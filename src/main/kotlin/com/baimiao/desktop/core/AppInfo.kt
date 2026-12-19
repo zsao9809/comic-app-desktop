@@ -38,6 +38,6 @@ object AppInfo {
     const val appId: String = "com.baimiao.desktop"
     const val repositoryUrl: String = "https://github.com/zsao9809/comic-app-desktop"
     const val privacySummary: String =
-        "白描不设账号、不接入广告或统计 SDK，也不会上传你的书架、阅读进度或搜索记录。" +
-            "所有数据只保存在本机 %APPDATA%\\Baimiao（其他系统为对应用户数据目录）。"
+        "白描不设账号、不接入广告或统计 SDK；数据默认只保存在本机 %APPDATA%\\Baimiao（其他系统为对应用户数据目录）。" +
+            "只有你在设置中自行配置 WebDAV 并手动执行同步/上传时，书架、浏览历史与阅读进度才会发送到该服务器；搜索记录、设置、离线下载与缓存不会上传。"
 }

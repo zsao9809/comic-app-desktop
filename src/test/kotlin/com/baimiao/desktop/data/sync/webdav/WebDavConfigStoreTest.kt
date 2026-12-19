@@ -244,10 +244,18 @@ class WebDavConfigStoreTest {
     }
 
     @Test
-    fun defaultCipherStoreRoundTrips() {
-        val store = WebDavConfigStore(configFile)
+    fun defaultCipherStoreRoundTripsOnWindowsAndFailsClosedElsewhere() {
         val password = "默认加密-密码-123"
         val config = sampleConfig(password = password)
+        if (!isWindowsPlatform()) {
+            val store = WebDavConfigStore(configFile)
+            val error = expectWebDavException { store.save(config) }
+            assertTrue(error.message.orEmpty().contains("Windows"))
+            assertFalse(store.exists())
+            assertFalse(Files.exists(configFile))
+            return
+        }
+        val store = WebDavConfigStore(configFile)
         store.save(config)
 
         val loaded = store.load()
@@ -257,9 +265,16 @@ class WebDavConfigStoreTest {
     }
 
     @Test
-    fun dpapiSecretCipherRoundTripsAndNeverReturnsPlaintext() {
+    fun dpapiSecretCipherRoundTripsOnWindowsAndFailsClosedElsewhere() {
         val cipher: SecretCipher = DpapiSecretCipher()
         val plain = "秘密-password-123!"
+        if (!isWindowsPlatform()) {
+            val error = expectWebDavException { cipher.encrypt(plain) }
+            assertTrue(error.message.orEmpty().contains("Windows"))
+            val decryptError = expectWebDavException { cipher.decrypt("anything") }
+            assertTrue(decryptError.message.orEmpty().contains("Windows"))
+            return
+        }
         val encrypted = cipher.encrypt(plain)
         assertNotEquals(plain, encrypted)
         assertFalse(encrypted.contains(plain))

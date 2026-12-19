@@ -74,7 +74,7 @@ import kotlinx.coroutines.coroutineScope
 
 private object ProfileStrings {
     const val TITLE = "我的"
-    const val SUBTITLE = "没有账号，只有这台设备上的阅读痕迹。"
+    const val SUBTITLE = "没有账号，阅读痕迹默认只留在这台设备上。"
     const val PREVIEW_BADGE = "预览版"
     const val PREVIEW_HEADER_HINT = "含非官方实验源"
     const val RELEASE_HEADER_HINT = "仅官方来源"
@@ -100,8 +100,8 @@ private object ProfileStrings {
     const val PREVIEW_NOTICE_TITLE = "预览版 · 含非官方实验源"
     const val PREVIEW_NOTICE_BODY = "非官方来源仅供个人调试；正式版不包含这些来源与密钥。"
     const val RELEASE_NOTICE_TITLE = "仅官方来源：咚漫、MangaDex"
-    const val RELEASE_NOTICE_BODY = "白描不托管漫画；阅读记录与下载只保存在这台设备上，可随时清除。"
-    const val FOOTER_LOCAL = "数据仅保存在本机 · 无账号 · 无广告"
+    const val RELEASE_NOTICE_BODY = "白描不托管漫画；阅读记录与下载默认只保存在本机，可随时清除；只有你主动使用 WebDAV 同步/上传时，书架、历史与阅读进度才会发送到你配置的服务器。"
+    const val FOOTER_LOCAL = "默认仅保存在本机 · 主动同步才上传 · 无账号 · 无广告"
 
     fun versionBadge(version: String) = "v$version"
     fun activeDays(days: Int) = "本周活跃 $days 天"
