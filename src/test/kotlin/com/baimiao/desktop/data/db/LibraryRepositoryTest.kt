@@ -721,7 +721,7 @@ class LibraryRepositoryTest {
         assertEquals(20, history.size)
         assertEquals("q25", history.first().query)
         assertEquals("q6", history.last().query)
-        assertEquals((6..25).map { "q$it" }, history.map { it.query })
+        assertEquals((25 downTo 6).map { "q$it" }, history.map { it.query })
 
         now = 5_000L
         repository.addSearchQuery("q6")

@@ -429,9 +429,9 @@ class ReaderEntriesTest {
         )
         assertEquals(listOf("c", "d", "e"), ids(removed))
         val rebuilt = buildReaderEntries(removed)
-        assertEquals(listOf("divider:c", "page:c:0", "page:c:1", "divider:d", "page:d:0", "divider:e", "page:e:0"), rebuilt.map { it.key })
+        assertEquals(listOf("page:c:0", "page:c:1", "divider:d", "page:d:0", "divider:e", "page:e:0"), rebuilt.map { it.key })
         assertEquals(-1, findSeekIndex(rebuilt, SeekTarget("a", 0)))
-        assertEquals(2, findSeekIndex(rebuilt, SeekTarget("c", 1)))
+        assertEquals(1, findSeekIndex(rebuilt, SeekTarget("c", 1)))
     }
 
     // ---------------------------------------------------------------------
@@ -583,7 +583,7 @@ class ReaderEntriesTest {
         // 0..2: A pages, 3: divider B, 4..8: B pages (last loaded chapter).
         val entries = buildReaderEntries(listOf(loaded("a", 3), loaded("b", 5)))
         assertEquals(0, findSeekIndex(entries, SeekTarget("a", 0)))
-        assertEquals(3, findSeekIndex(entries, SeekTarget("b", 0)))
+        assertEquals(4, findSeekIndex(entries, SeekTarget("b", 0)))
         assertEquals(8, findSeekIndex(entries, SeekTarget("b", 4)))
 
         assertTrue(entries[3] is DividerEntry)

@@ -52,7 +52,8 @@ data class DongmanSearchPage(val total: Int, val items: List<Comic>)
 object DongmanParser {
     private const val SOURCE_ID = "dongman"
     private val GENRE_SPLIT = Regex("[\\s/、,，]+")
-    private val VIEWER_URL = Regex("url\\s*:\\s*\"([^\"]+)\"")
+    // Real viewer HTML uses JS object literals (`url : "..."`), while older fixtures use JSON keys.
+    private val VIEWER_URL = Regex("\"?url\"?\\s*:\\s*\"([^\"]+)\"")
 
     fun parseSearch(json: String): DongmanSearchPage {
         val response = decodeSourceJson<DongmanSearchResponseDto>(json)

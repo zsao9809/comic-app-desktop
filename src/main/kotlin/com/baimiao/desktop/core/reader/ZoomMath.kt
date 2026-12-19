@@ -51,8 +51,17 @@ fun clampReaderZoomOffset(
     val safeHeight = if (height.isFinite()) height.coerceAtLeast(0f) else 0f
     val maxX = (safeWidth * (scale - 1f) / 2f).coerceAtLeast(0f)
     val maxY = (safeHeight * (scale - 1f) / 2f).coerceAtLeast(0f)
-    val x = if (candidateX.isFinite()) candidateX.coerceIn(-maxX, maxX) else 0f
-    val y = if (candidateY.isFinite()) candidateY.coerceIn(-maxY, maxY) else 0f
+    // Avoid IEEE -0.0 when the allowed range collapses to zero (coerceIn(-0f, 0f) can return -0f).
+    val x = when {
+        maxX <= 0f -> 0f
+        candidateX.isFinite() -> candidateX.coerceIn(-maxX, maxX).let { if (it == 0f) 0f else it }
+        else -> 0f
+    }
+    val y = when {
+        maxY <= 0f -> 0f
+        candidateY.isFinite() -> candidateY.coerceIn(-maxY, maxY).let { if (it == 0f) 0f else it }
+        else -> 0f
+    }
     return x to y
 }
 

@@ -153,6 +153,7 @@ class MangaDexSourceTest {
     fun `empty at home chapter maps to not found`() = runBlocking {
         server.enqueue(json("""{"result":"ok","baseUrl":"https://cdn.example.invalid","chapter":{"hash":"","data":[],"dataSaver":[]}}"""))
         assertSourceError(SourceException.NotFound::class.java) { source.pages("chapter-1", false) }
+        Unit
     }
 
     @Test
@@ -176,6 +177,7 @@ class MangaDexSourceTest {
 
         server.enqueue(json("""{"data":"oops"}"""))
         assertSourceError(SourceException.Parse::class.java) { source.popular(10, 0) }
+        Unit
     }
 
     @Test

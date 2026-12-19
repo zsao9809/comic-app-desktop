@@ -206,6 +206,7 @@ class DongmanSourceTest {
         assertSourceError(SourceException.NotFound::class.java) { source.pages("bad-id") }
         server.enqueue(MockResponse().setBody("<html>empty</html>"))
         assertSourceError(SourceException.NotFound::class.java) { source.pages("42:1") }
+        Unit
     }
 
     @Test
@@ -229,6 +230,7 @@ class DongmanSourceTest {
 
         server.enqueue(json("{not-json"))
         assertSourceError(SourceException.Parse::class.java) { source.search(SearchFilters(query = "x"), 10, 0) }
+        Unit
     }
 
     @Test
