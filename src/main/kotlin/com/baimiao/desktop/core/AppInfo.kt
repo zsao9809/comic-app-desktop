@@ -23,10 +23,10 @@ object AppInfo {
         }.getOrDefault(Properties())
     }
 
-    /** Base numeric version without a channel suffix, e.g. `0.2.0`. */
-    val baseVersion: String by lazy { props.getProperty("version")?.trim().orEmpty().ifBlank { "0.2.0" } }
+    /** Base numeric version without a channel suffix, e.g. `0.3.0`. */
+    val baseVersion: String by lazy { props.getProperty("version")?.trim().orEmpty().ifBlank { "0.3.0" } }
 
-    /** Full version shown in UI/backups, e.g. `0.2.0` or `0.2.0-preview`. */
+    /** Full version shown in UI/backups, e.g. `0.3.0` or `0.3.0-preview`. */
     val version: String by lazy {
         props.getProperty("displayVersion")?.trim().orEmpty().ifBlank { baseVersion }
     }

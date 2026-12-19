@@ -4,7 +4,7 @@
 
 白描桌面版把发现、追更、离线下载与沉浸阅读收进一本安静的书里：没有账号，没有广告，没有社交信息流，也没有统计或崩溃分析 SDK。桌面版相对手机端只强不弱：手机端的发现/首页/搜索筛选/详情/书架/历史/阅读器/下载/设置能力已对齐，并补充了桌面侧的托盘后台下载、目录与筛选、批量已读、来源测速、更新提示、亮度与捏合缩放等能力。可选的手动 WebDAV 三表同步（书架、历史、章节阅读进度）默认关闭，仅在你自行配置服务器并主动点击操作时运行；不自动同步，也不上传搜索记录、设置、下载、图片缓存或成人确认。
 
-`0.2.0` 起提供两个**显式构建、编译期隔离**的版本：
+`0.3.0` 提供两个**显式构建、编译期隔离**的版本：
 
 | 版本 | 包名 / 可执行文件 | 内容源 | 安装身份 |
 | --- | --- | --- | --- |
@@ -15,7 +15,7 @@
 
 ## 当前状态
 
-- 版本：`0.2.0`
+- 版本：`0.3.0`
 - 平台：Windows 10/11 x64（安装包 MSI / EXE，另提供自带运行时的便携 zip）
 - 构建方式：**只通过 GitHub Actions 云端构建**（`windows-latest`），本地不执行 Gradle 构建
 - 正式版：仅咚漫、MangaDex；预览版：额外包含 5 个预览源
@@ -24,30 +24,30 @@
 
 ### 发布验证
 
-- `v0.1.0` 已发布并保留原标签与资产，不被 `0.2.0` 覆盖。
-- `0.2.0` 的正式版与预览版共用 `v0.2.0` Release 标签，各自提供便携 zip、MSI 与 EXE；每次推送与标签触发的 CI 结果、测试数量与发布资产请以 [Actions](https://github.com/zsao9809/comic-app-desktop/actions) 与 [Releases](https://github.com/zsao9809/comic-app-desktop/releases) 为准。
+- `v0.1.0`、`v0.2.0` 已发布并保留原标签与资产，不被 `0.3.0` 覆盖。
+- `0.3.0` 的正式版与预览版共用 `v0.3.0` Release 标签，各自提供便携 zip、MSI 与 EXE；每次推送与标签触发的 CI 结果、测试数量与发布资产请以 [Actions](https://github.com/zsao9809/comic-app-desktop/actions) 与 [Releases](https://github.com/zsao9809/comic-app-desktop/releases) 为准。
 - 该账号的 Actions artifact 存储配额可能已满，因此 Actions artifact 上传仅作尽力而为；**正式交付以 GitHub Release 资产为准**。测试数量每次 CI 由 `scripts/test-summary.py` 自动写入 Step Summary。
 
 ## 下载与校验
 
-从 [Releases](https://github.com/zsao9809/comic-app-desktop/releases) 下载 `v0.2.0`：
+从 [Releases](https://github.com/zsao9809/comic-app-desktop/releases) 下载 `v0.3.0`：
 
 | 文件 | 说明 |
 | --- | --- |
-| `Baimiao-0.2.0-windows-x64.msi` | 正式版 Windows 安装包（WiX / jpackage） |
-| `Baimiao-0.2.0-windows-x64.exe` | 正式版 Windows 可执行安装包（jpackage） |
-| `Baimiao-0.2.0-windows-x64-portable.zip` | 正式版便携包，解压后运行顶层 `Baimiao.exe`，无需另装 Java |
-| `Baimiao-0.2.0-preview-windows-x64.msi` | 预览版安装包（`BaimiaoPreview`） |
-| `Baimiao-0.2.0-preview-windows-x64.exe` | 预览版可执行安装包 |
-| `Baimiao-0.2.0-preview-windows-x64-portable.zip` | 预览版便携包，解压后运行顶层 `BaimiaoPreview.exe` |
+| `Baimiao-0.3.0-windows-x64.msi` | 正式版 Windows 安装包（WiX / jpackage） |
+| `Baimiao-0.3.0-windows-x64.exe` | 正式版 Windows 可执行安装包（jpackage） |
+| `Baimiao-0.3.0-windows-x64-portable.zip` | 正式版便携包，解压后运行顶层 `Baimiao.exe`，无需另装 Java |
+| `Baimiao-0.3.0-preview-windows-x64.msi` | 预览版安装包（`BaimiaoPreview`） |
+| `Baimiao-0.3.0-preview-windows-x64.exe` | 预览版可执行安装包 |
+| `Baimiao-0.3.0-preview-windows-x64-portable.zip` | 预览版便携包，解压后运行顶层 `BaimiaoPreview.exe` |
 | `Baimiao-windows-x64-sbom.spdx.json` | 正式版 app-image 的 SPDX SBOM（仅 CI 非 PR 构建尽力生成） |
 | `SHA256SUMS.txt` | 与上述全部资产文件名一致的 SHA-256 校验和 |
 
 在 PowerShell 中校验：
 
 ```powershell
-Get-FileHash .\Baimiao-0.2.0-windows-x64.msi -Algorithm SHA256
-Get-FileHash .\Baimiao-0.2.0-preview-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Baimiao-0.3.0-windows-x64.msi -Algorithm SHA256
+Get-FileHash .\Baimiao-0.3.0-preview-windows-x64-portable.zip -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -123,7 +123,7 @@ Get-Content .\SHA256SUMS.txt
 3. **供应链**：非 PR 构建尝试 `actions/attest@v4` 生成构建来源与 SBOM 证明（私有仓库可能不支持，设为 `continue-on-error`）；校验 `dist/SHA256SUMS.txt` 与实际文件一致
 4. **发布**：推送 `v*` 标签时直接把 `dist/*` 发布到对应 GitHub Release（使用 tag 自带身份，不覆盖旧版本标签与资产）；Actions artifact 上传为尽力而为
 
-触发方式：推送到 `main`、提交 Pull Request、手动 `workflow_dispatch`，或推送版本标签（如 `v0.2.0`）。另有每日/手动触发的 [`.github/workflows/live-smoke.yml`](.github/workflows/live-smoke.yml)，在设置 `BAIMIAO_LIVE_SMOKE=1` 时对真实官方源执行最小线上冒烟，普通 CI 中该测试被跳过。
+触发方式：推送到 `main`、提交 Pull Request、手动 `workflow_dispatch`，或推送版本标签（如 `v0.3.0`）。另有每日/手动触发的 [`.github/workflows/live-smoke.yml`](.github/workflows/live-smoke.yml)，在设置 `BAIMIAO_LIVE_SMOKE=1` 时对真实官方源执行最小线上冒烟，普通 CI 中该测试被跳过。
 
 若在允许本地构建的环境中自行开发，可参考以下等价命令（本项目交付过程未在本地执行）：
 
