@@ -81,6 +81,7 @@ class ReaderSessionController(
     private var loadedOnce = false
     private var loadGeneration = 0
     private var lastProgressAt = 0L
+    private var verticalPreloadBlockedFor: String? = null
     private val prefetchedVertical = mutableSetOf<String>()
     private val horizontalPrefetchCache = mutableMapOf<String, List<ReaderPageModel>>()
     private var horizontalPrefetchFor: String? = null
@@ -177,6 +178,7 @@ class ReaderSessionController(
                 currentVerticalOffset = offset
                 nextError = null
                 pendingChapterRetry = null
+                verticalPreloadBlockedFor = null
                 if (currentMode() == ReaderMode.VERTICAL) {
                     sections = listOf(makeSection(target, firstPages))
                     windowVersion += 1
@@ -270,6 +272,7 @@ class ReaderSessionController(
         pendingChapterRetry = null
         nextError = null
         nextLoading = false
+        verticalPreloadBlockedFor = null
         horizontalPrefetchFor = null
         horizontalPrefetchJob?.cancel()
         horizontalPrefetchJob = null
@@ -417,6 +420,7 @@ class ReaderSessionController(
         val anchor = activeChapter ?: return
         val next = nextChapter() ?: return
         if (sections.any { it.loaded.chapter.id == next.id }) return
+        if (verticalPreloadBlockedFor == next.id) return
         nextLoading = true
         nextError = null
         scope.launch {
@@ -447,6 +451,11 @@ class ReaderSessionController(
                 sections = trimmed
                 nextLoading = false
                 nextError = null
+                if (trimmed.none { it.loaded.chapter.id == next.id }) {
+                    // The current chapter alone exceeded the page budget; do not retry in a tight loop.
+                    verticalPreloadBlockedFor = next.id
+                    return@launch
+                }
                 val prefetched = trimmed.firstOrNull { it.loaded.chapter.id == next.id }?.loaded ?: nextSection.loaded
                 if (prefetchedVertical.add(next.id)) {
                     val urls = nextChapterPrefetchUrls(ReaderMode.VERTICAL, prefetched, 2)

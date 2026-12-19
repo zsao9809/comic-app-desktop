@@ -98,6 +98,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
@@ -893,7 +894,7 @@ private fun ReaderContent(
                         onTap = { position -> tapHandler(position) },
                     )
                 }
-                .onPointerEvent(PointerEventType.Scroll) { event ->
+                .onPointerEvent(PointerEventType.Scroll, pass = PointerEventPass.Initial) { event ->
                     val change = event.changes.firstOrNull() ?: return@onPointerEvent
                     if (event.keyboardModifiers.isCtrlPressed) {
                         change.consume()

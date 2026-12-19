@@ -80,9 +80,11 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "Baimiao"
             packageVersion = appVersion
-            description = "白描 · Baimiao 漫画阅读器（Windows 桌面版）"
+            // WiX MSI/EXE databases use code page 1252: installer metadata must stay ASCII.
+            // The in-app UI and all user-facing copy remain Chinese.
+            description = "Baimiao - a quiet, local-first comic reader for Windows"
             vendor = "Baimiao"
-            copyright = "© 2026 Baimiao. 仅用于个人本地阅读。"
+            copyright = "Copyright (c) 2026 Baimiao contributors. Personal local reading only."
             licenseFile.set(project.file("LICENSE"))
 
             modules(
