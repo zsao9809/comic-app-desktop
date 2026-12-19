@@ -48,7 +48,7 @@ jobs:
 
       - name: Build release distribution and installers
         shell: pwsh
-        run: ./gradlew --no-daemon --stacktrace packageReleaseDistributionForCurrentOS
+        run: ./gradlew --no-daemon --stacktrace createReleaseDistributable packageReleaseDistributionForCurrentOS
 
       - name: Show packaging logs on failure
         if: failure()

@@ -29,7 +29,7 @@
 每次推送 `main` 或发布标签时，CI 必须通过：
 
 - `./gradlew test` 全部通过；
-- `./gradlew packageReleaseDistributionForCurrentOS` 产出 app-image、MSI、EXE；
+- `./gradlew createReleaseDistributable packageReleaseDistributionForCurrentOS` 产出 app-image、MSI、EXE；
 - `scripts/package-windows.ps1` 找到安装包与便携 zip，生成文件名匹配的 `SHA256SUMS.txt`；
 - artifact `baimiao-desktop-windows-x64` 可下载且包含 `SHA256SUMS.txt`、`*.msi`、`*.exe`、`*-portable.zip`。
 

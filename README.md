@@ -54,8 +54,8 @@ Get-Content .\SHA256SUMS.txt
 | 全局 | `F11` | 在阅读器内切换窗口全屏（也可用阅读器顶栏按钮） |
 | 搜索框 | `Enter` | 提交搜索 |
 | 搜索框 | `Esc` | 收起搜索历史/清除焦点 |
-| 阅读器 · 纵向 | `Space` / `PageDown` / `↓` | 向下滚动一屏/下一页 |
-| 阅读器 · 纵向 | `PageUp` / `↑` | 向上滚动一屏/上一页 |
+| 阅读器 · 纵向 | `Space` / `PageDown` / `↓` | 向下滚动（`Space`/`PageDown` 约一屏，方向键小步滚动） |
+| 阅读器 · 纵向 | `PageUp` / `↑` | 向上滚动 |
 | 阅读器 · 左右 | `Space` / `PageDown` / 方向键 | 按 LTR/RTL 翻到下一页（RTL 时左方向键为下一页） |
 | 阅读器 · 左右 | `PageUp` / 另一侧方向键 | 翻到上一页 |
 | 阅读器 | `Home` / `End` | 当前章第一页 / 最后一页 |
@@ -86,9 +86,9 @@ Get-Content .\SHA256SUMS.txt
 
 1. `./gradlew --no-daemon --stacktrace test` — 全部 JUnit 单测
 2. `python scripts/test-summary.py` — 汇总源码 `@Test` 数与 JUnit XML 实际执行数，写入 Actions Summary 与 `build/test-summary.md`
-3. `./gradlew --no-daemon --stacktrace packageReleaseDistributionForCurrentOS` — jpackage 生成 app-image、MSI、EXE
+3. `./gradlew --no-daemon --stacktrace createReleaseDistributable packageReleaseDistributionForCurrentOS` — jpackage 生成 app-image、MSI、EXE
 4. `./scripts/package-windows.ps1` — 生成带版本的便携 zip、安装包重命名与 `SHA256SUMS.txt`
-5. 上传 artifact `baimiao-desktop-windows-x64`（保留 14 天）；推送 `v*` 标签时自动发布 GitHub Release
+5. 推送 `v*` 标签时直接把 `dist/*` 资产发布到 GitHub Release（`SHA256SUMS.txt` 与资产文件名一致，不依赖 Actions artifact 配额）；Actions artifact 上传为尽力而为
 
 触发方式：推送到 `main`、提交 Pull Request、手动 `workflow_dispatch`，或推送版本标签（如 `v0.1.0`）。
 
@@ -97,7 +97,7 @@ Get-Content .\SHA256SUMS.txt
 ```powershell
 .\gradlew.bat test
 .\gradlew.bat run
-.\gradlew.bat packageReleaseDistributionForCurrentOS
+.\gradlew.bat createReleaseDistributable packageReleaseDistributionForCurrentOS
 .\scripts\package-windows.ps1
 ```
 
@@ -143,7 +143,8 @@ scripts/                             Windows 打包与测试汇总脚本
 
 ## 已知限制（MVP）
 
-- 备份不包含离线图片文件，换机或重装后需要重新下载；恢复后下载任务表不会自动重建。
+- 备份不包含离线图片文件与下载任务；导入不会删除本机 `downloads.db` 或已有离线文件，但换机/重装后需要重新下载离线章节。
+- 安装包说明与版权元数据保持英文 ASCII（WiX MSI/EXE 数据库使用 1252 代码页），应用内界面与文案全部为中文。
 - 图片以在线原始分辨率加载并缓存（上限 256 MB），未做逐页降采样；很大或很长的条漫页会占用更多内存。
 - 阅读器左右模式以点击/键盘/按钮翻页为主，提供 200ms 双击缩放与拖拽平移；未做花哨的 3D 翻页动画。
 - 桌面双指触摸板缩放/捏合未在 Windows 触屏实机验证；鼠标 `Ctrl+滚轮`、双击、拖拽已实现并有纯数学测试。

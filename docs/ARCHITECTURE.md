@@ -112,14 +112,15 @@ Windows 数据根目录：`%APPDATA%\Baimiao`（macOS `~/Library/Application Sup
 
 1. `windows-latest` + Temurin 21 + Gradle wrapper 8.10.2。
 2. `./gradlew test`：所有单元测试。
-3. `./gradlew packageReleaseDistributionForCurrentOS`：jpackage 生成 app-image、MSI、EXE。
+3. `./gradlew createReleaseDistributable packageReleaseDistributionForCurrentOS`：jpackage 生成 app-image（便携 zip 来源）、MSI、EXE。
 4. `scripts/package-windows.ps1`：生成 `Baimiao-<version>-windows-x64-portable.zip`、`.msi`、`.exe` 与 `SHA256SUMS.txt`（校验和文件名与资产一致）。
-5. Actions artifact 保留 14 天；推送 `v*` 标签时自动创建/更新对应 GitHub Release，不覆盖旧版本标签。
+5. 推送 `v*` 标签时在同一 Windows job 内直接创建/更新对应 GitHub Release 并上传 `dist/*`（不依赖 Actions artifact）；artifact 上传为尽力而为。旧版本标签与资产不覆盖。
+6. WiX MSI/EXE 的安装器元数据（description/copyright）保持 ASCII，避免 1252 代码页错误；应用 UI 为中文。
 
 ## 9. 已知限制（MVP）
 
 - 只有官方内容源（咚漫、MangaDex）；不支持自定义源、账号、同步、评论、OCR/翻译。
-- 备份只包含数据库与设置，不含离线图片文件本体；换机后需重新下载离线章节。
+- 备份只包含数据库与设置，不含离线图片文件与下载任务；导入不改动本机 `downloads.db` 与已有离线文件，换机后需重新下载离线章节。
 - 不提供 CBZ/EPUB 本地导入。
 - 垂直滚动与鼠标拖拽的缩放/平移交互以鼠标滚轮和双击为主；触屏双指手势未在 Windows 实机验证。
 - 在线来源页面结构/接口可能随官网改版变化；解析器有夹具单测，但无法保证第三方站点永久不变。
