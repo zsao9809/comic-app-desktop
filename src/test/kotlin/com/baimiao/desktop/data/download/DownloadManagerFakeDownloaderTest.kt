@@ -81,7 +81,11 @@ class DownloadManagerFakeDownloaderTest {
                 localEnv.manager.tasks.value.count { it.state == DownloadState.DOWNLOADING } == 1 &&
                     localEnv.manager.tasks.value.count { it.state == DownloadState.QUEUED } == 2
             }
-            assertTrue(listPartFiles(localEnv.paths.downloadsDir).isEmpty())
+            // Task 1 is still actively downloading (its own .part may exist); the cancelled task 2 must be clean.
+            val cancelledDir = chapterDirectory(localEnv.paths, "test", comic.id, "ch-2")
+            awaitUntil(2_000, "cancelled task cleans its .part file") {
+                listPartFiles(cancelledDir).isEmpty()
+            }
 
             // Let task 1 finish; task 2 (oldest queued) runs next, still only one at a time.
             downloader.releaseAll()

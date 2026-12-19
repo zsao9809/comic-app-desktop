@@ -171,8 +171,11 @@ class MangaDexSourceTest {
         assertEquals(503, http.code)
         assertTrue(http.isRetryable)
 
+        // OkHttp retries a 408 once automatically; answer both attempts so the HTTP error surfaces as Http(408).
+        server.enqueue(MockResponse().setResponseCode(408).setBody("timeout"))
         server.enqueue(MockResponse().setResponseCode(408).setBody("timeout"))
         val http408 = assertSourceError(SourceException.Http::class.java) { source.popular(10, 0) } as SourceException.Http
+        assertEquals(408, http408.code)
         assertTrue(http408.isRetryable)
 
         server.enqueue(json("""{"data":"oops"}"""))
@@ -192,7 +195,7 @@ class MangaDexSourceTest {
         val second = source.tags()
         assertEquals(first, second)
         assertEquals(1, server.requestCount)
-        assertEquals(listOf("悬疑", "动作"), first.map { it.name }.sorted())
+        assertEquals(listOf("动作", "悬疑"), first.map { it.name }.sorted())
         assertEquals("题材", first.first { it.id == "t1" }.group)
         assertFalse(first.any { it.id == "t2" })
         assertEquals("/manga/tag", server.takeRequest().path)
