@@ -80,7 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.graphicsLayer
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -101,6 +101,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
@@ -356,7 +357,9 @@ private fun ReaderContent(
 
     val entries = remember(controller.sections) { buildReaderEntries(controller.sections.map { it.loaded }) }
     val modelsByKey = remember(controller.sections) {
-        controller.sections.flatMap { it.models }.toMap()
+        buildMap<String, ReaderPageModel> {
+            controller.sections.forEach { section -> putAll(section.models) }
+        }
     }
     val listState = remember(controller.windowVersion) { LazyListState(0, 0) }
 
@@ -736,11 +739,13 @@ private fun ReaderContent(
     val preview = previewPageIndex(draft, chapter.id, controller.currentPage, totalPages, atEndPage, activeSeekTarget)
     val sliderValue = seekBarValue(draft, chapter.id, controller.currentPage, totalPages, atEndPage, activeSeekTarget)
     val seekState = stateDescription(preview, controller.currentPage, totalPages, atEndPage)
-    val bottomPageLabel = if (preview != null) {
-        pageLabel(true, preview, controller.currentPage, totalPages, atEndPage)
-    } else {
-        pageLabel(readerSettings.showPageNumber, null, controller.currentPage, totalPages, atEndPage) ?: ""
-    }
+    val bottomPageLabel = (
+        if (preview != null) {
+            pageLabel(true, preview, controller.currentPage, totalPages, atEndPage)
+        } else {
+            pageLabel(readerSettings.showPageNumber, null, controller.currentPage, totalPages, atEndPage)
+        }
+        ) ?: ""
 
     val errorBannerText = when {
         controller.chapterError != null -> "章节切换失败，当前进度已保留：${controller.chapterError}"
