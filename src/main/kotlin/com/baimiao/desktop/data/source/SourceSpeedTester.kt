@@ -93,7 +93,7 @@ class SourceSpeedTester(
 
     private fun failureReason(error: Throwable, call: Call? = null): String = when {
         // OkHttp's callTimeout cancels the call; surface that as a timeout rather than a generic cancel.
-        call?.isCanceled == true -> "超时"
+        call?.isCanceled() == true -> "超时"
         error is SocketTimeoutException || error is InterruptedIOException -> "超时"
         error is UnknownHostException -> "域名解析失败"
         error is ConnectException -> "连接失败"

@@ -127,6 +127,7 @@ import com.baimiao.desktop.ui.components.LocalTextSelectionCoordinator
 import com.baimiao.desktop.ui.components.MangaCover
 import com.baimiao.desktop.ui.components.OfflineBanner
 import com.baimiao.desktop.ui.components.SelectableCopyText
+import com.baimiao.desktop.ui.components.SubpageHeader
 import com.baimiao.desktop.ui.components.TextSelectionCoordinator
 import com.baimiao.desktop.ui.theme.BaimiaoTheme
 import com.baimiao.desktop.ui.theme.BaimiaoType

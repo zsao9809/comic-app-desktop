@@ -133,7 +133,7 @@ private object SettingsStrings {
     const val privacyOpenTitle = "隐私与许可"
     const val privacyOpenDesc = "隐私说明、第三方声明与 Baimiao Serif 字体许可。"
 
-    const val concurrencyOptions = listOf(1, 2, 3, 4)
+    val concurrencyOptions = listOf(1, 2, 3, 4)
 
     fun versionLine(version: String) = "版本 $version"
     fun imageCacheDesc(size: String) = "$imageCacheDescPrefix$size。"

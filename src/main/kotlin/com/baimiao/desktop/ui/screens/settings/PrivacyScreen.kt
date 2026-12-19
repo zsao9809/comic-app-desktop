@@ -49,7 +49,7 @@ internal object PrivacyStrings {
     const val openRepo = "打开发布仓库"
     const val openRepoFailedPrefix = "无法打开浏览器，请手动访问："
 
-    const val fallbackPrivacy = """
+    val fallbackPrivacy = """
 # 白描桌面版 · 隐私说明
 
 白描是一个本地优先的漫画阅读器。没有账号，没有广告，没有统计或崩溃分析 SDK，也不会上传你的书架、阅读历史、搜索记录或阅读进度。
@@ -71,7 +71,7 @@ internal object PrivacyStrings {
 白描不托管、存储或分发漫画内容。在线内容来自各内容源的公开接口或页面；离线下载仅用于你在本机阅读。请遵守所在地区法律与内容源条款，支持正版。
 """.trimIndent()
 
-    const val fallbackNotices = """
+    val fallbackNotices = """
 使用 Kotlin、Compose Multiplatform、Coil、OkHttp、Jsoup、sqlite-jdbc 与 JNA 构建。
 
 - Kotlin / kotlinx.coroutines / kotlinx.serialization — Apache-2.0
