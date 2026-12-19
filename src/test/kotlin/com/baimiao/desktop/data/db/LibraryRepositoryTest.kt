@@ -220,12 +220,12 @@ class LibraryRepositoryTest {
         repository.hideHistory("dongman", "b")
         repository.saveProgress(update(c, chapter("c", "cc"), pageIndex = 1, updatedAt = 450L))
 
-        assertEquals(setOf("a", "b", "c"), repository.listBookshelf(BookshelfFilter.ALL).map { it.comic.id }.toSet())
+        assertEquals(setOf("a", "b", "c"), repository.listBookshelf(filter = BookshelfFilter.ALL).map { it.comic.id }.toSet())
         assertEquals(
             setOf("b", "c"),
-            repository.listBookshelf(BookshelfFilter.READING).map { it.comic.id }.toSet(),
+            repository.listBookshelf(filter = BookshelfFilter.READING).map { it.comic.id }.toSet(),
         )
-        assertEquals(listOf("a"), repository.listBookshelf(BookshelfFilter.UNREAD).map { it.comic.id })
+        assertEquals(listOf("a"), repository.listBookshelf(filter = BookshelfFilter.UNREAD).map { it.comic.id })
 
         val bItem = repository.getBookshelfItem("dongman", "b")!!
         assertNull(bItem.lastReadAt)
@@ -236,11 +236,11 @@ class LibraryRepositoryTest {
         repository.removeHistoryAndProgress("dongman", "b")
         assertEquals(
             setOf("c"),
-            repository.listBookshelf(BookshelfFilter.READING).map { it.comic.id }.toSet(),
+            repository.listBookshelf(filter = BookshelfFilter.READING).map { it.comic.id }.toSet(),
         )
         assertEquals(
             setOf("a", "b"),
-            repository.listBookshelf(BookshelfFilter.UNREAD).map { it.comic.id }.toSet(),
+            repository.listBookshelf(filter = BookshelfFilter.UNREAD).map { it.comic.id }.toSet(),
         )
     }
 
@@ -503,8 +503,8 @@ class LibraryRepositoryTest {
         assertNull(item.lastReadAt)
         assertNull(item.history)
         assertTrue(item.hasProgress)
-        assertEquals(listOf("m1"), repository.listBookshelf(BookshelfFilter.READING).map { it.comic.id })
-        assertTrue(repository.listBookshelf(BookshelfFilter.UNREAD).isEmpty())
+        assertEquals(listOf("m1"), repository.listBookshelf(filter = BookshelfFilter.READING).map { it.comic.id })
+        assertTrue(repository.listBookshelf(filter = BookshelfFilter.UNREAD).isEmpty())
 
         // 继续阅读会重新生成历史
         repository.saveProgress(update(c, ch, pageIndex = 5, updatedAt = 200L))
