@@ -13,6 +13,12 @@
 - 构建方式：**只通过 GitHub Actions 云端构建**（`windows-latest`），本地不执行 Gradle 构建
 - 正式来源：咚漫、MangaDex；不包含 JMComic 等实验源、调试密钥或自定义图片 fetcher
 
+### 最近一次发布验证（2026-12-19）
+
+- `v0.1.0` 标签云端构建 [run 50450421605](https://github.com/zsao9809/comic-app-desktop/actions/runs/50450421605) 通过：`windows-latest` 上 **202 个单测全部通过（0 失败/0 错误/0 跳过）**，jpackage 生成 MSI、EXE 与 app-image，并发布 [Release v0.1.0](https://github.com/zsao9809/comic-app-desktop/releases/tag/v0.1.0)。
+- Release 资产（`Baimiao-0.1.0-windows-x64.msi`、`Baimiao-0.1.0-windows-x64.exe`、`Baimiao-0.1.0-windows-x64-portable.zip`）的 GitHub SHA-256 摘要与 `SHA256SUMS.txt` 中的三条记录逐一比对一致；便携 zip 中央目录含顶层 `Baimiao.exe`、`app/` 与 `runtime/`。
+- 说明：该账号的 Actions artifact 存储配额已满，因此 Actions artifact 上传仅作尽力而为；**正式交付以 GitHub Release 资产为准**。测试数量每次 CI 由 `scripts/test-summary.py` 自动写入 Step Summary。
+
 ## 下载与校验
 
 从 [Releases](https://github.com/zsao9809/comic-app-desktop/releases) 下载对应版本的三类产物：
