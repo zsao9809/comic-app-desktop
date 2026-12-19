@@ -81,7 +81,7 @@ jobs:
       # ---------- Preview edition (explicit preview source set, never in release) ----------
       - name: Run preview edition tests
         shell: pwsh
-        run: ./gradlew --no-daemon --stacktrace clean test -Pbaimiao.edition=preview
+        run: cmd /c ".\gradlew.bat --no-daemon --stacktrace clean test -Pbaimiao.edition=preview"
 
       - name: Publish preview test summary
         if: always()
@@ -96,7 +96,7 @@ jobs:
 
       - name: Build preview distribution and installers
         shell: pwsh
-        run: ./gradlew --no-daemon --stacktrace createReleaseDistributable packageReleaseDistributionForCurrentOS -Pbaimiao.edition=preview
+        run: cmd /c ".\gradlew.bat --no-daemon --stacktrace createReleaseDistributable packageReleaseDistributionForCurrentOS -Pbaimiao.edition=preview"
 
       - name: Verify preview edition includes preview provider and classes
         shell: pwsh
