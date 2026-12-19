@@ -35,17 +35,13 @@ class DpapiSecretCipher : SecretCipher {
     }
 
     override fun decrypt(encoded: String): String {
-        val plainBytes = if (isWindowsPlatform()) {
-            val protected = try {
-                Base64.getDecoder().decode(encoded)
-            } catch (e: IllegalArgumentException) {
-                throw IllegalArgumentException("保存的密码格式无效。", e)
-            }
-            WindowsDpapi.unprotect(protected)
-        } else {
-            NonWindowsFallback.decrypt(encoded)
+        if (!isWindowsPlatform()) return NonWindowsFallback.decrypt(encoded)
+        val protected = try {
+            Base64.getDecoder().decode(encoded)
+        } catch (e: IllegalArgumentException) {
+            throw IllegalArgumentException("保存的密码格式无效。", e)
         }
-        return String(plainBytes, StandardCharsets.UTF_8)
+        return String(WindowsDpapi.unprotect(protected), StandardCharsets.UTF_8)
     }
 }
 
