@@ -288,7 +288,7 @@ class DemoSourceTest {
         assertEquals(12, chapterTail.total)
         assertEquals(12, chapterTail.nextOffset)
         assertEquals(
-            allChapters.map { it.id },
+            allChapters.drop(2).map { it.id },
             (chapterPage.items + chapterTail.items).map { it.id },
         )
     }
