@@ -83,6 +83,7 @@ import com.baimiao.desktop.ui.screens.settings.ReaderSettingsScreen
 import com.baimiao.desktop.ui.screens.settings.SettingsScreen
 import com.baimiao.desktop.ui.screens.settings.SourceInfoScreen
 import com.baimiao.desktop.ui.screens.settings.SourceSpeedTestScreen
+import com.baimiao.desktop.ui.screens.sync.SyncScreen
 import com.baimiao.desktop.ui.theme.BaimiaoTheme
 import com.baimiao.desktop.ui.theme.BaimiaoType
 import kotlinx.coroutines.delay
@@ -120,6 +121,7 @@ private sealed interface OverlayDestination {
     data class SourceSpeedTest(val sourceId: String) : OverlayDestination
     data object About : OverlayDestination
     data object Privacy : OverlayDestination
+    data object Sync : OverlayDestination
 }
 
 /**
@@ -304,6 +306,7 @@ fun BaimiaoApp(
                                     onOpenDownloads = { rootTab = RootTab.DOWNLOADS },
                                     onOpenReaderSettings = { stack.add(OverlayDestination.ReaderSettings) },
                                     onOpenSettings = { rootTab = RootTab.SETTINGS },
+                                    onOpenSync = { stack.add(OverlayDestination.Sync) },
                                     onOpenSourceInfo = { stack.add(OverlayDestination.SourceInfo) },
                                     onOpenAbout = { stack.add(OverlayDestination.About) },
                                     onGoDiscover = { rootTab = RootTab.DISCOVER },
@@ -313,7 +316,7 @@ fun BaimiaoApp(
                                 RootTab.SETTINGS -> SettingsScreen(
                                     container = container,
                                     onMessage = showMessage,
-                                    onRequestImport = { if (!importing && pendingImport == null) chooseBackupFile() },
+                                    onOpenSync = { stack.add(OverlayDestination.Sync) },
                                     onOpenReaderSettings = { stack.add(OverlayDestination.ReaderSettings) },
                                     onOpenSourceInfo = { stack.add(OverlayDestination.SourceInfo) },
                                     onOpenAbout = { stack.add(OverlayDestination.About) },
@@ -396,6 +399,12 @@ fun BaimiaoApp(
                         OverlayDestination.Privacy -> PrivacyScreen(
                             container = container,
                             onBack = { stack.removeLastOrNull() },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        OverlayDestination.Sync -> SyncScreen(
+                            container = container,
+                            onBack = { stack.removeLastOrNull() },
+                            onMessage = showMessage,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

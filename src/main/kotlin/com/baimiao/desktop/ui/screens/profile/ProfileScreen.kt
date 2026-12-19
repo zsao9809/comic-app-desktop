@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
@@ -45,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -87,6 +89,8 @@ private object ProfileStrings {
     const val DOWNLOADS = "下载管理"
     const val READER_SETTINGS = "阅读设置"
     const val SETTINGS = "设置"
+    const val SYNC = "数据同步"
+    const val SYNC_VALUE = "WebDAV 与备份"
     const val SOURCE = "内容源"
     const val ABOUT = "关于白描"
     const val SOURCE_FALLBACK = "内容源"
@@ -168,6 +172,7 @@ fun ProfileScreen(
     onOpenDownloads: () -> Unit,
     onOpenReaderSettings: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSync: () -> Unit,
     onOpenSourceInfo: () -> Unit,
     onOpenAbout: () -> Unit,
     onGoDiscover: () -> Unit,
@@ -306,6 +311,14 @@ fun ProfileScreen(
                         label = ProfileStrings.SETTINGS,
                         value = settings.theme.label,
                         onClick = onOpenSettings,
+                    )
+                    Hairline(Modifier.padding(start = 44.dp))
+                    ProfileRow(
+                        icon = Icons.Outlined.Refresh,
+                        label = ProfileStrings.SYNC,
+                        value = ProfileStrings.SYNC_VALUE,
+                        onClick = onOpenSync,
+                        modifier = Modifier.testTag("profile_open_sync"),
                     )
                 }
 

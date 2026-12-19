@@ -2,7 +2,17 @@ package com.baimiao.desktop.data.db
 
 import com.baimiao.desktop.core.model.Chapter
 import com.baimiao.desktop.core.model.Comic
+import com.baimiao.desktop.core.model.ContentRating
 import com.baimiao.desktop.core.model.PublicationStatus
+import com.baimiao.desktop.data.sync.SyncBookshelfRow
+import com.baimiao.desktop.data.sync.SyncComic
+import com.baimiao.desktop.data.sync.SyncException
+import com.baimiao.desktop.data.sync.SyncHistoryRow
+import com.baimiao.desktop.data.sync.SyncModelValidator
+import com.baimiao.desktop.data.sync.SyncProgressRow
+import com.baimiao.desktop.data.sync.SyncTableCounts
+import com.baimiao.desktop.data.sync.SyncTables
+import com.baimiao.desktop.data.sync.compareSyncKeys
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -162,6 +172,88 @@ private const val SQL_UPSERT_CACHE_WITH_CHAPTERS = """
         chapters_json = excluded.chapters_json,
         updated_at = excluded.updated_at
 """
+
+private const val SQL_MERGE_BOOKSHELF = """
+    INSERT INTO bookshelf (source_id, manga_id, title, comic_json, added_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(source_id, manga_id) DO UPDATE SET
+        title = excluded.title,
+        comic_json = excluded.comic_json,
+        added_at = excluded.added_at,
+        updated_at = excluded.updated_at
+    WHERE excluded.updated_at > updated_at
+"""
+
+private const val SQL_REPLACE_BOOKSHELF = """
+    INSERT OR REPLACE INTO bookshelf (source_id, manga_id, title, comic_json, added_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+"""
+
+private const val SQL_MERGE_HISTORY = """
+    INSERT INTO reading_history (
+        source_id, manga_id, comic_title, comic_author, comic_cover_url, comic_description,
+        comic_status, comic_tags_json, chapter_id, chapter_title, chapter_number, chapter_index,
+        page_index, page_count, vertical_offset, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(source_id, manga_id) DO UPDATE SET
+        comic_title = excluded.comic_title,
+        comic_author = excluded.comic_author,
+        comic_cover_url = excluded.comic_cover_url,
+        comic_description = excluded.comic_description,
+        comic_status = excluded.comic_status,
+        comic_tags_json = excluded.comic_tags_json,
+        chapter_id = excluded.chapter_id,
+        chapter_title = excluded.chapter_title,
+        chapter_number = excluded.chapter_number,
+        chapter_index = excluded.chapter_index,
+        page_index = excluded.page_index,
+        page_count = excluded.page_count,
+        vertical_offset = excluded.vertical_offset,
+        updated_at = excluded.updated_at
+    WHERE excluded.updated_at > updated_at
+"""
+
+private const val SQL_REPLACE_HISTORY = """
+    INSERT OR REPLACE INTO reading_history (
+        source_id, manga_id, comic_title, comic_author, comic_cover_url, comic_description,
+        comic_status, comic_tags_json, chapter_id, chapter_title, chapter_number, chapter_index,
+        page_index, page_count, vertical_offset, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+
+private const val SQL_MERGE_PROGRESS = """
+    INSERT INTO chapter_progress (
+        source_id, chapter_id, manga_id, page_index, page_count,
+        vertical_offset, completed, marked_read, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(source_id, chapter_id) DO UPDATE SET
+        manga_id = excluded.manga_id,
+        page_index = excluded.page_index,
+        page_count = excluded.page_count,
+        vertical_offset = excluded.vertical_offset,
+        completed = excluded.completed,
+        marked_read = excluded.marked_read,
+        updated_at = excluded.updated_at
+    WHERE excluded.updated_at > updated_at
+"""
+
+private const val SQL_REPLACE_PROGRESS = """
+    INSERT OR REPLACE INTO chapter_progress (
+        source_id, chapter_id, manga_id, page_index, page_count,
+        vertical_offset, completed, marked_read, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+
+private data class SyncCacheTitleInfo(
+    val mangaTitle: String?,
+    val chapterTitles: Map<String, String>,
+)
+
+private data class SyncBookshelfDbRow(
+    val comic: Comic,
+    val addedAt: Long,
+    val updatedAt: Long,
+)
 
 /**
  * 本地持久化仓库：书架、阅读历史、章节进度、搜索历史、作品/章节缓存与快照导入导出。
@@ -896,8 +988,384 @@ class LibraryRepository(
     }
 
     // ---------------------------------------------------------------------
+    // 跨端同步（baimiao-sync 三表）
+    // ---------------------------------------------------------------------
+
+    /**
+     * 导出同步三表（书架、历史、章节进度），按主键升序排序。
+     *
+     * - 书架 `comic_json` 解码后转换为 wire 枚举字符串（来源保持桌面内部 JSON 格式不变）；
+     * - 历史映射全部字段，`comicStatus` 输出 wire 字符串；
+     * - 进度尽力从历史与 `comic_cache.chapters_json` 补齐 `mangaTitle`/`chapterTitle`，缺失写空串。
+     * 不包含搜索历史、设置、下载与缓存行。
+     */
+    suspend fun exportSyncTables(): SyncTables = database.read { conn ->
+        val bookshelf = conn.prepareStatement(
+            "SELECT source_id, manga_id, comic_json, added_at, updated_at FROM bookshelf",
+        ).use { st ->
+            st.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) add(mapSyncBookshelfRow(rs))
+                }
+            }
+        }.sortedWith { a, b ->
+            compareSyncKeys(a.comic.sourceId, a.comic.id, b.comic.sourceId, b.comic.id)
+        }
+
+        val historyRecords = conn.prepareStatement(
+            "SELECT $HISTORY_COLUMNS FROM reading_history h",
+        ).use { st ->
+            st.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) add(mapHistoryRecord(rs))
+                }
+            }
+        }
+        val history = historyRecords
+            .map { it.toSyncHistoryRow() }
+            .sortedWith { a, b -> compareSyncKeys(a.sourceId, a.mangaId, b.sourceId, b.mangaId) }
+        val historyByKey = HashMap<Pair<String, String>, HistoryRecord>()
+        for (record in historyRecords) {
+            historyByKey[record.sourceId to record.mangaId] = record
+        }
+
+        val cacheTitleInfo = conn.prepareStatement(
+            "SELECT source_id, manga_id, comic_json, chapters_json FROM comic_cache",
+        ).use { st ->
+            st.executeQuery().use { rs ->
+                val map = HashMap<Pair<String, String>, SyncCacheTitleInfo>()
+                while (rs.next()) {
+                    val sourceId = rs.getString("source_id") ?: ""
+                    val mangaId = rs.getString("manga_id") ?: ""
+                    val mangaTitle = runCatching {
+                        dbJson.decodeFromString(Comic.serializer(), rs.getString("comic_json")).title
+                    }.getOrNull()
+                    val chapterTitles = runCatching {
+                        dbJson.decodeFromString(chaptersSerializer, rs.getString("chapters_json"))
+                            .mapNotNull { chapter ->
+                                chapter.id.takeIf { it.isNotBlank() }?.let { it to chapter.title }
+                            }
+                            .toMap()
+                    }.getOrDefault(emptyMap<String, String>())
+                    map[sourceId to mangaId] = SyncCacheTitleInfo(mangaTitle, chapterTitles)
+                }
+                map
+            }
+        }
+
+        val progress = conn.prepareStatement(
+            "SELECT $PROGRESS_COLUMNS FROM chapter_progress",
+        ).use { st ->
+            st.executeQuery().use { rs ->
+                buildList {
+                    while (rs.next()) {
+                        add(resolveSyncProgressRow(mapProgressRow(rs), historyByKey, cacheTitleInfo))
+                    }
+                }
+            }
+        }.sortedWith { a, b -> compareSyncKeys(a.sourceId, a.chapterId, b.sourceId, b.chapterId) }
+
+        SyncTables(bookshelf = bookshelf, history = history, chapterProgress = progress)
+    }
+
+    /**
+     * 单事务逐行 LWW 合并三表：
+     * - 目标不存在 → 插入；
+     * - 目标存在且来源 `updatedAt` 严格大于本地 → 整行替换（含 addedAt 等字段）；
+     * - 否则保留本地（平局本地胜）。
+     * 不触碰 `comic_cache`、`search_history` 与其它状态。返回三表最终行数。
+     */
+    suspend fun mergeSyncTables(tables: SyncTables): SyncTableCounts {
+        SyncModelValidator.validateTables(tables)
+        val bookshelfRows = tables.bookshelf.map { it.toDbBookshelfRow() }
+        val historyRows = tables.history.map { it.toDbHistoryRecord() }
+        val progressRows = tables.chapterProgress.map { it.toDbProgress() }
+        return database.transaction { conn ->
+            for (row in bookshelfRows) mergeBookshelfRow(conn, row)
+            for (row in historyRows) mergeHistoryRow(conn, row)
+            for (row in progressRows) mergeProgressRow(conn, row)
+            countSyncTableRows(conn)
+        }
+    }
+
+    /**
+     * 单事务清空并整体替换三张同步表，保持主键与时间戳等原值。
+     * 不触碰 `comic_cache`、`search_history` 与其它状态。返回三表最终行数。
+     */
+    suspend fun replaceSyncTables(tables: SyncTables): SyncTableCounts {
+        SyncModelValidator.validateTables(tables)
+        val bookshelfRows = tables.bookshelf.map { it.toDbBookshelfRow() }
+        val historyRows = tables.history.map { it.toDbHistoryRecord() }
+        val progressRows = tables.chapterProgress.map { it.toDbProgress() }
+        return database.transaction { conn ->
+            conn.createStatement().use { st ->
+                st.executeUpdate("DELETE FROM bookshelf")
+                st.executeUpdate("DELETE FROM reading_history")
+                st.executeUpdate("DELETE FROM chapter_progress")
+            }
+            for (row in bookshelfRows) replaceBookshelfRow(conn, row)
+            for (record in historyRows) replaceHistoryRow(conn, record)
+            for (progress in progressRows) replaceProgressRow(conn, progress)
+            countSyncTableRows(conn)
+        }
+    }
+
+    /** 单事务只清空三张同步表；不触碰缓存、搜索历史、设置或下载。 */
+    suspend fun clearSyncTables(): SyncTableCounts {
+        database.transaction { conn ->
+            conn.createStatement().use { st ->
+                st.executeUpdate("DELETE FROM bookshelf")
+                st.executeUpdate("DELETE FROM reading_history")
+                st.executeUpdate("DELETE FROM chapter_progress")
+            }
+        }
+        return SyncTableCounts(bookshelf = 0, history = 0, chapterProgress = 0)
+    }
+
+    // ---------------------------------------------------------------------
     // 内部行映射与 SQL 辅助
     // ---------------------------------------------------------------------
+
+    private fun mapSyncBookshelfRow(rs: ResultSet): SyncBookshelfRow {
+        val comic = dbJson.decodeFromString(Comic.serializer(), rs.getString("comic_json"))
+        return SyncBookshelfRow(
+            comic = SyncComic(
+                sourceId = comic.sourceId,
+                id = comic.id,
+                title = comic.title,
+                altTitle = comic.altTitle,
+                description = comic.description,
+                coverUrl = comic.coverUrl,
+                author = comic.author,
+                artist = comic.artist,
+                status = comic.status.wireValue,
+                contentRating = comic.contentRating.wireValue,
+                tags = comic.tags,
+                year = comic.year,
+                originalLanguage = comic.originalLanguage,
+                availableLanguages = comic.availableLanguages,
+                latestChapter = comic.latestChapter,
+                followedCount = comic.followedCount,
+                updatedAt = comic.updatedAt,
+            ),
+            addedAt = rs.getLong("added_at"),
+            updatedAt = rs.getLong("updated_at"),
+        )
+    }
+
+    private fun HistoryRecord.toSyncHistoryRow(): SyncHistoryRow = SyncHistoryRow(
+        sourceId = sourceId,
+        mangaId = mangaId,
+        comicTitle = comicTitle,
+        comicAuthor = comicAuthor,
+        comicCoverUrl = comicCoverUrl,
+        comicDescription = comicDescription,
+        comicStatus = comicStatus.wireValue,
+        comicTags = comicTags,
+        chapterId = chapterId,
+        chapterTitle = chapterTitle,
+        chapterNumber = chapterNumber,
+        chapterIndex = chapterIndex,
+        pageIndex = pageIndex,
+        pageCount = pageCount,
+        verticalOffset = verticalOffset,
+        updatedAt = updatedAt,
+    )
+
+    private fun resolveSyncProgressRow(
+        progress: ChapterProgress,
+        historyByKey: Map<Pair<String, String>, HistoryRecord>,
+        cacheByKey: Map<Pair<String, String>, SyncCacheTitleInfo>,
+    ): SyncProgressRow {
+        val key = progress.sourceId to progress.mangaId
+        val history = historyByKey[key]
+        val cache = cacheByKey[key]
+        val mangaTitle = history?.comicTitle?.takeIf { it.isNotBlank() }
+            ?: cache?.mangaTitle?.takeIf { it.isNotBlank() }
+            ?: ""
+        val chapterTitle = cache?.chapterTitles?.get(progress.chapterId)?.takeIf { it.isNotBlank() }
+            ?: history
+                ?.takeIf { it.chapterId == progress.chapterId }
+                ?.chapterTitle
+                ?.takeIf { it.isNotBlank() }
+            ?: ""
+        return SyncProgressRow(
+            sourceId = progress.sourceId,
+            chapterId = progress.chapterId,
+            mangaId = progress.mangaId,
+            mangaTitle = mangaTitle,
+            chapterTitle = chapterTitle,
+            pageIndex = progress.pageIndex,
+            pageCount = progress.pageCount,
+            verticalOffset = progress.verticalOffset,
+            completed = progress.completed,
+            markedRead = progress.markedRead,
+            updatedAt = progress.updatedAt,
+        )
+    }
+
+    private fun SyncBookshelfRow.toDbBookshelfRow(): SyncBookshelfDbRow {
+        val dbComic = comic.toDbComic()
+        return SyncBookshelfDbRow(comic = dbComic, addedAt = addedAt, updatedAt = updatedAt)
+    }
+
+    private fun SyncComic.toDbComic(): Comic {
+        val dbStatus = PublicationStatus.entries.firstOrNull { it.wireValue == status }
+            ?: throw SyncException("同步书架记录的作品状态非法：$status")
+        val dbRating = ContentRating.entries.firstOrNull { it.wireValue == contentRating }
+            ?: throw SyncException("同步书架记录的内容分级非法：$contentRating")
+        return Comic(
+            sourceId = sourceId,
+            id = id,
+            title = title,
+            altTitle = altTitle,
+            description = description,
+            coverUrl = coverUrl,
+            author = author,
+            artist = artist,
+            status = dbStatus,
+            contentRating = dbRating,
+            tags = tags,
+            year = year,
+            originalLanguage = originalLanguage,
+            availableLanguages = availableLanguages,
+            latestChapter = latestChapter,
+            followedCount = followedCount,
+            updatedAt = updatedAt,
+        )
+    }
+
+    private fun SyncHistoryRow.toDbHistoryRecord(): HistoryRecord {
+        val dbStatus = PublicationStatus.entries.firstOrNull { it.wireValue == comicStatus }
+            ?: throw SyncException("同步历史记录的作品状态非法：$comicStatus")
+        return HistoryRecord(
+            sourceId = sourceId,
+            mangaId = mangaId,
+            comicTitle = comicTitle,
+            comicAuthor = comicAuthor,
+            comicCoverUrl = comicCoverUrl,
+            comicDescription = comicDescription,
+            comicStatus = dbStatus,
+            comicTags = comicTags,
+            chapterId = chapterId,
+            chapterTitle = chapterTitle,
+            chapterNumber = chapterNumber,
+            chapterIndex = chapterIndex,
+            pageIndex = pageIndex,
+            pageCount = pageCount,
+            verticalOffset = verticalOffset,
+            updatedAt = updatedAt,
+        )
+    }
+
+    private fun SyncProgressRow.toDbProgress(): ChapterProgress = ChapterProgress(
+        sourceId = sourceId,
+        chapterId = chapterId,
+        mangaId = mangaId,
+        pageIndex = pageIndex,
+        pageCount = pageCount,
+        verticalOffset = verticalOffset,
+        completed = completed,
+        markedRead = markedRead,
+        updatedAt = updatedAt,
+    )
+
+    private fun mergeBookshelfRow(conn: Connection, row: SyncBookshelfDbRow) {
+        conn.prepareStatement(SQL_MERGE_BOOKSHELF).use { st ->
+            bindBookshelfRow(st, row)
+            st.executeUpdate()
+        }
+    }
+
+    private fun replaceBookshelfRow(conn: Connection, row: SyncBookshelfDbRow) {
+        conn.prepareStatement(SQL_REPLACE_BOOKSHELF).use { st ->
+            bindBookshelfRow(st, row)
+            st.executeUpdate()
+        }
+    }
+
+    private fun bindBookshelfRow(st: PreparedStatement, row: SyncBookshelfDbRow) {
+        val comic = row.comic
+        st.setString(1, comic.sourceId)
+        st.setString(2, comic.id)
+        st.setString(3, comic.title)
+        st.setString(4, dbJson.encodeToString(Comic.serializer(), comic))
+        st.setLong(5, row.addedAt)
+        st.setLong(6, row.updatedAt)
+    }
+
+    private fun mergeHistoryRow(conn: Connection, record: HistoryRecord) {
+        conn.prepareStatement(SQL_MERGE_HISTORY).use { st ->
+            bindHistoryRow(st, record)
+            st.executeUpdate()
+        }
+    }
+
+    private fun replaceHistoryRow(conn: Connection, record: HistoryRecord) {
+        conn.prepareStatement(SQL_REPLACE_HISTORY).use { st ->
+            bindHistoryRow(st, record)
+            st.executeUpdate()
+        }
+    }
+
+    private fun bindHistoryRow(st: PreparedStatement, record: HistoryRecord) {
+        st.setString(1, record.sourceId)
+        st.setString(2, record.mangaId)
+        st.setString(3, record.comicTitle)
+        st.setStringOrNull(4, record.comicAuthor)
+        st.setStringOrNull(5, record.comicCoverUrl)
+        st.setStringOrNull(6, record.comicDescription)
+        st.setString(7, encodeStatus(record.comicStatus))
+        st.setString(8, encodeTags(record.comicTags))
+        st.setString(9, record.chapterId)
+        st.setString(10, record.chapterTitle)
+        st.setStringOrNull(11, record.chapterNumber)
+        st.setInt(12, record.chapterIndex)
+        st.setInt(13, record.pageIndex)
+        st.setInt(14, record.pageCount)
+        st.setInt(15, record.verticalOffset)
+        st.setLong(16, record.updatedAt)
+    }
+
+    private fun mergeProgressRow(conn: Connection, progress: ChapterProgress) {
+        conn.prepareStatement(SQL_MERGE_PROGRESS).use { st ->
+            bindProgressRow(st, progress)
+            st.executeUpdate()
+        }
+    }
+
+    private fun replaceProgressRow(conn: Connection, progress: ChapterProgress) {
+        conn.prepareStatement(SQL_REPLACE_PROGRESS).use { st ->
+            bindProgressRow(st, progress)
+            st.executeUpdate()
+        }
+    }
+
+    private fun bindProgressRow(st: PreparedStatement, progress: ChapterProgress) {
+        st.setString(1, progress.sourceId)
+        st.setString(2, progress.chapterId)
+        st.setString(3, progress.mangaId)
+        st.setInt(4, progress.pageIndex)
+        st.setInt(5, progress.pageCount)
+        st.setInt(6, progress.verticalOffset)
+        st.setInt(7, if (progress.completed) 1 else 0)
+        st.setInt(8, if (progress.markedRead) 1 else 0)
+        st.setLong(9, progress.updatedAt)
+    }
+
+    private fun countSyncTableRows(conn: Connection): SyncTableCounts {
+        fun count(table: String): Int =
+            conn.createStatement().use { st ->
+                st.executeQuery("SELECT COUNT(*) FROM $table").use { rs ->
+                    if (rs.next()) rs.getInt(1) else 0
+                }
+            }
+        return SyncTableCounts(
+            bookshelf = count("bookshelf"),
+            history = count("reading_history"),
+            chapterProgress = count("chapter_progress"),
+        )
+    }
 
     private fun bookshelfComparator(sort: BookshelfSort): Comparator<BookshelfItem> = when (sort) {
         BookshelfSort.RECENT_READ -> compareBy<BookshelfItem> { it.lastReadAt == null }

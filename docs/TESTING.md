@@ -22,7 +22,9 @@ CI 还会运行脚本校验 `dist/SHA256SUMS.txt` 与实际文件一致，并尽
 | 来源注册/诊断/测速 | `data/source/SourceRegistryEditionTest.kt`、`SourceDiagnosticsTest.kt`、`SourceSpeedTesterTest.kt` | Release 只注册两个官方源且忽略 provider；Preview package ServiceLoader、注册全部 5 个预览源、JM 成人/无下载/可重置网络属性、漫画社 CDN Referer；官方与预览诊断端点元数据；测速 200/4xx/5xx/超时/失败映射、不等待慢 body、取消及时 |
 | 模型/分页/文本 | `core/model/ChapterOrderingTest.kt`、`core/TextSearchTest.kt`、`core/WindowLifecycleTest.kt` | 章节去重/排序、分页 offset；选区文本与搜索高亮纯逻辑；有活动下载且托盘可用且非退出时才隐藏到托盘 |
 | 设置 | `data/settings/SettingsTest.kt` | 默认值（亮度 -1、章节 7、Wi-Fi-only true、引导未完成）；亮度归一；条数/并发边界；默认源白名单按版本与成人确认；设置字段持久化与旧 JSON 兼容；损坏 JSON 回落 |
-| 数据库/仓库/服务 | `data/db/AppDatabaseTest.kt`、`LibraryRepositoryTest.kt`、`ReadingStatsTest.kt`、`data/backup/BackupServiceTest.kt` | schema 版本与重开、事务回滚、书架/历史/进度完成粘性/单章与批量已读；阅读统计本周一边界/活跃天数/本地时区；备份往返与损坏数据不破坏原数据 |
+| 数据库/仓库/服务 | `data/db/AppDatabaseTest.kt`、`LibraryRepositoryTest.kt`、`ReadingStatsTest.kt`、`data/backup/BackupServiceTest.kt` | schema 版本与重开、事务回滚、书架/历史/进度完成粘性/单章与批量已读；阅读统计本周一边界/活跃天数/本地时区；旧版完整备份兼容往返与损坏数据不破坏原数据 |
+| 同步包与本地操作 | `data/sync/SyncPackageCodecTest.kt`、`SyncRecoveryStoreTest.kt`、`SyncServiceTest.kt`、`data/db/SyncRepositoryTest.kt` | `baimiao-sync` v1 编解码往返、字段类型/枚举/时间戳/页码/主键/重复主键/排序/未知字段/32 MiB 上限校验；三表导出映射与 wire 枚举、进度标题回退空串、LWW（严格更新覆盖、平局本地胜、整条覆盖、删除不传播）；导出/导入合并与失败不改本地；覆盖导入 `recovery/latest.json` 写入与 `previous.json` 轮换及失败中止；清空本地同步数据仅清三表（保留搜索/缓存/下载）；`SyncService` 配置读写、双向同步（404 创建、GET→合并→PUT、无效云端不改本地不上传、PUT 失败保留本地合并结果并提示、取消透传）、上传云端覆盖、下载合并只读不回写、404 不改本地、错误包装不泄露密码 |
+| WebDAV 客户端与配置 | `data/sync/webdav/WebDavPathsTest.kt`、`WebDavConfigStoreTest.kt`、`WebDavClientTest.kt` | `serverUrl`/`remoteDir`/`fileName` 规范化与非法值拒绝、非 HTTPS 硬拒绝、路径编码不重复编码；`webdav.json` 原子读写、缺省值、损坏/无效文件返回空、密文不含明文密码（测试注入 `SecretCipher`，默认 cipher 往返）；本地 HTTPS MockWebServer（okhttp-tls 测试证书）覆盖测试连接 `OPTIONS`/405·501 回退 `PROPFIND Depth: 0` 不建目录、递归 `MKCOL` 201/405/409 与根目录跳过、GET 200/404/其他状态、PUT 200/201/204 与其他错误、不跟随 3xx 且不向其他主机转发 `Authorization`、Content-Length 与流式大小上限、401/403 可读错误、网络/超时/取消、密码不出现在错误消息 |
 | 更新检查 | `data/update/UpdateCheckerTest.kt` | 请求路径/header/UA、版本比较（preview 基础版本、段数值）、404 可读降级、非 2xx 不泄露响应 body、坏 JSON/缺字段、取消及时 |
 | 下载 | `data/download/DownloadStoreTest.kt`、`DownloadManagerTest.kt`、`DownloadManagerFakeDownloaderTest.kt`、`DownloadNetworkPolicyTest.kt`、`DownloadSpaceTest.kt`、`DownloadRetryTest.kt`、`DownloadHeadersTest.kt`、`ImageSignatureTest.kt`、`WindowsNetworkCostTest.kt`、`core/power/KeepAwakeControllerTest.kt` | SQL CAS 状态机与 QUEUED→FAILED；暂停/取消不写回；并发实时生效；启动恢复/.part 清理；计量网络阻塞排队、设置关闭立即放行、活动任务不被打断；32 MB 入队与按页数/每页空间预检、磁盘异常不重试；魔数识别与扩展名、非图片拒绝且清理；指数退避与可重试/不可重试分类；每页独立预算与退避中取消；额外图片请求头叠加与覆盖；Windows 计费位判定；防休眠幂等与降级 |
 | 阅读器逻辑 | `core/reader/ZoomMathTest.kt`、`SeekBarMathTest.kt`、`ReaderEntriesTest.kt`、`ProgressCoordinatorTest.kt`、`WindowGeometryTest.kt`、`ui/screens/reader/ReaderInteractionMathTest.kt` | 缩放焦点/边界/双击 200ms；进度条预览/吸附/pending/代次令牌；跨话条目/裁剪窗口/下一话预取/上一话纵向预加载与横向边界；亮度遮罩曲线与滑杆标签；滑动/滚动翻页 LTR/RTL 镜像；捏合锚点/平移/边界；目录过滤；进度合并/单飞/flush/错误回调；窗口坐标钳制 |
@@ -49,6 +51,8 @@ CI 还会运行脚本校验 `dist/SHA256SUMS.txt` 与实际文件一致，并尽
 
 因此不要手写“最新测试数量”到文档中；以最近一次 [Actions](https://github.com/zsao9809/comic-app-desktop/actions) 的 `Test summary` 为准。
 
+同步相关测试（`data/sync/`、`data/sync/webdav/`）全部使用临时目录、本地 MockWebServer 与 okhttp-tls 本地测试证书（或注入假实现），**不需要外网或真实 WebDAV 账号**；测试是否通过以 Actions 最近一次运行结果为准，文档不预写未执行的通过结论。真实 WebDAV 服务验收取下方手工清单。
+
 ## 云端验收清单
 
 每次推送 `main` 或发布标签时，CI 必须通过：
@@ -69,3 +73,6 @@ CI 还会运行脚本校验 `dist/SHA256SUMS.txt` 与实际文件一致，并尽
 - 触摸屏多指捏合、触控板横向翻页、Windows 高对比度/NVDA 读屏完整走查；offscreen UI 测试只覆盖基础组件交互与弹窗。
 - SMTP/代理环境下的更新检查 404 降级文案与“打开发布页”；Authenticode/SmartScreen 提示为已知外部限制。
 - Baimiao Serif 字体在 jpackage 运行时中的渲染效果；JMComic 图片条带重排在真实 CDN 数据上的表现（测试使用夹具）。
+- WebDAV 真实服务（Nextcloud / 坚果云等，使用应用专用密码）：在设置中保存规范化 HTTPS 地址与凭据后关闭并重开应用，确认无需重新输入密码；测试连接成功且不在远端创建 `remoteDir`，错误密码/403 显示可读认证/权限提示；双向同步在云端不存在时自动创建多级目录并写入文件、已有文件时合并后回写；上传云端用本地三表覆盖远端并二次确认；下载合并只改本地不回写云端；覆盖导入前生成 `recovery/latest.json` 并轮换旧 `previous.json`（失败时中止且不改数据）；清空本地同步数据只清三表且提示云端复活/覆盖风险；确认密码与 `Authorization` 不出现在同步包、导出文件、云端文件、错误提示或日志中；多设备同时写入时确认 v1 后写覆盖的已知风险提示；超大同步包（超过 32 MiB 上限）被拒绝且不改本地/云端。
+- 旧版完整备份导入入口（`Ctrl+O`，`BackupEnvelope` v1）保留兼容，不参与跨端同步；确认设置页不再提供旧版备份导出/导入按钮，新版同步/文件操作统一在“数据同步与备份”页，且与 `baimiao-sync` 三表导入文案区分。
+- 应用图标在窗口、关于页/界面品牌标识、安装器与快捷方式中的显示（与 Android 自适应启动图标一致：靛蓝底 + 打开的书 + 朱砂印章）。

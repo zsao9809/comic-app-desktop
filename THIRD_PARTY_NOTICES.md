@@ -11,8 +11,8 @@
 | Coil 3 (Coil Contributors) | 图片加载与磁盘/内存缓存 | Apache-2.0 |
 | Jsoup (Jonathan Hedley) | HTML 解析 | MIT |
 | sqlite-jdbc (Xerial) | 本地 SQLite 持久化 | Apache-2.0 |
-| JNA / JNA Platform | Windows `SetThreadExecutionState` 与网络计费状态 | Apache-2.0 或 LGPL-2.1（按 Apache-2.0 使用） |
-| JUnit 4, MockWebServer (测试) | 单元测试与 HTTP 夹具 | EPL-1.0 / Apache-2.0 |
+| JNA / JNA Platform | Windows `SetThreadExecutionState`、网络计费状态与 WebDAV 凭据 DPAPI 加解密 | Apache-2.0 或 LGPL-2.1（按 Apache-2.0 使用） |
+| JUnit 4, MockWebServer, okhttp-tls（测试） | 单元测试、HTTP 夹具与本地 HTTPS 测试证书 | EPL-1.0 / Apache-2.0 |
 | Anchore SBOM Action / Syft (CI) | SPDX SBOM 生成（不随应用分发） | Apache-2.0 |
 
 ## 品牌字体

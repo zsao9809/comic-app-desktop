@@ -17,8 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,11 +49,6 @@ import com.baimiao.desktop.ui.theme.BaimiaoTheme
 import com.baimiao.desktop.ui.theme.BaimiaoType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import java.awt.FileDialog
-import java.awt.Frame
-import java.io.File
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
 private object SettingsStrings {
     const val title = "设置"
@@ -112,15 +105,10 @@ private object SettingsStrings {
     const val clearedSearchHistory = "已清除搜索记录"
     const val clearedReadingData = "已清除阅读记录与进度"
 
-    const val sectionBackup = "备份与恢复"
-    const val backupDesc = "导出的 JSON 备份包含书架、历史、进度、搜索记录与设置，不包含离线图片文件。"
-    const val exportBackup = "导出本地备份"
-    const val exporting = "正在导出…"
-    const val importBackup = "导入本地备份"
-    const val importHint = "导入前会先请你确认；导入会整体替换现有书架、历史、进度、搜索记录与设置，不会删除已下载的离线图片。"
-    const val exportDialogTitle = "导出白描备份"
-    const val unknownError = "未知错误"
-    const val exportFailed = "导出备份失败"
+    const val sectionSync = "数据同步与备份"
+    const val syncDesc = "WebDAV 同步书架、历史与阅读进度，支持导出/导入同步包；搜索记录、设置、下载与图片缓存不包含。"
+    const val syncOpenTitle = "WebDAV 同步与导入导出"
+    const val syncOpenDesc = "配置 WebDAV，双向同步、上传云端或下载合并，以及导出、导入、覆盖导入与清空本地同步数据。"
 
     const val sectionAbout = "关于与隐私"
     const val aboutTagline = "仅存本机 · 无账号 · 无广告 · 无遥测"
@@ -137,9 +125,6 @@ private object SettingsStrings {
 
     fun versionLine(version: String) = "版本 $version"
     fun imageCacheDesc(size: String) = "$imageCacheDescPrefix$size。"
-    fun backupDefaultDir(path: String) = "默认目录：$path"
-    fun backupExported(name: String) = "备份已导出：$name"
-    fun exportDialogFailed(reason: String) = "无法打开保存对话框：$reason"
     fun clearImageCacheFailed(detail: String) = "清除图片缓存失败：$detail"
     fun clearSearchHistoryFailed(detail: String) = "清除搜索记录失败：$detail"
     fun clearReadingDataFailed(detail: String) = "清除阅读记录与进度失败：$detail"
@@ -158,7 +143,7 @@ private enum class SettingsConfirm {
 fun SettingsScreen(
     container: AppContainer,
     onMessage: (String) -> Unit,
-    onRequestImport: () -> Unit,
+    onOpenSync: () -> Unit,
     onOpenReaderSettings: () -> Unit,
     onOpenSourceInfo: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -173,7 +158,6 @@ fun SettingsScreen(
 
     var confirmAction by remember { mutableStateOf<SettingsConfirm?>(null) }
     var storageBusy by remember { mutableStateOf(false) }
-    var exporting by remember { mutableStateOf(false) }
     var cacheBytes by remember { mutableStateOf<Long?>(null) }
     var cacheLoading by remember { mutableStateOf(true) }
 
@@ -269,56 +253,6 @@ fun SettingsScreen(
                 )
             } finally {
                 storageBusy = false
-            }
-        }
-    }
-
-    fun exportBackup() {
-        if (exporting) return
-        val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
-        val defaultName = "Baimiao-backup-$stamp.json"
-        val chosen: File? = try {
-            val dialog = FileDialog(null as Frame?, SettingsStrings.exportDialogTitle, FileDialog.SAVE)
-            try {
-                dialog.directory = container.paths.backupsDir.toString()
-                dialog.file = defaultName
-                dialog.isVisible = true
-                val directory = dialog.directory?.takeIf { it.isNotBlank() }
-                    ?: container.paths.backupsDir.toString()
-                val name = dialog.file?.trim()?.takeIf { it.isNotEmpty() }
-                if (name == null) {
-                    null
-                } else {
-                    val raw = File(directory, name)
-                    if (raw.name.endsWith(".json", ignoreCase = true)) {
-                        raw
-                    } else {
-                        File(raw.parentFile ?: File(directory), raw.name + ".json")
-                    }
-                }
-            } finally {
-                runCatching { dialog.dispose() }
-            }
-        } catch (t: Exception) {
-            latestOnMessage.value(
-                SettingsStrings.exportDialogFailed(
-                    t.message?.takeIf { it.isNotBlank() } ?: SettingsStrings.unknownError,
-                ),
-            )
-            null
-        }
-        if (chosen == null) return
-        exporting = true
-        scope.launch {
-            try {
-                container.backupService.exportToFile(chosen.toPath())
-                latestOnMessage.value(SettingsStrings.backupExported(chosen.name))
-            } catch (c: CancellationException) {
-                throw c
-            } catch (t: Throwable) {
-                latestOnMessage.value(t.message?.takeIf { it.isNotBlank() } ?: SettingsStrings.exportFailed)
-            } finally {
-                exporting = false
             }
         }
     }
@@ -562,43 +496,34 @@ fun SettingsScreen(
                     }
                 }
 
-                SettingsSection(title = SettingsStrings.sectionBackup) {
-                    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                SettingsSection(title = SettingsStrings.sectionSync) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(colors.paperRaised)
+                            .border(0.6.dp, colors.rule, RoundedCornerShape(4.dp))
+                            .padding(16.dp),
+                    ) {
                         Text(
-                            text = SettingsStrings.backupDesc,
+                            text = SettingsStrings.syncDesc,
                             style = BaimiaoType.bodySmall,
                             color = colors.inkMuted,
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = SettingsStrings.backupDefaultDir(container.paths.backupsDir.toString()),
-                            style = BaimiaoType.labelSmall,
-                            color = colors.inkFaint,
-                        )
                         Spacer(Modifier.height(12.dp))
-                        WrapRow(spacing = 10.dp) {
-                            BaimiaoButton(
-                                text = if (exporting) SettingsStrings.exporting else SettingsStrings.exportBackup,
-                                onClick = { exportBackup() },
-                                enabled = !exporting,
-                                primary = true,
-                                leadingIcon = Icons.Outlined.Save,
-                                minHeight = 40.dp,
-                            )
-                            BaimiaoButton(
-                                text = SettingsStrings.importBackup,
-                                onClick = onRequestImport,
-                                enabled = !exporting && !storageBusy,
-                                primary = false,
-                                leadingIcon = Icons.Outlined.FolderOpen,
-                                minHeight = 40.dp,
-                            )
-                        }
+                        BaimiaoButton(
+                            text = SettingsStrings.syncOpenTitle,
+                            onClick = onOpenSync,
+                            primary = true,
+                            minHeight = 40.dp,
+                            modifier = Modifier.testTag("settings_open_sync"),
+                        )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = SettingsStrings.importHint,
+                            text = SettingsStrings.syncOpenDesc,
                             style = BaimiaoType.bodySmall,
-                            color = colors.inkFaint,
+                            color = colors.inkMuted,
                         )
                     }
                 }

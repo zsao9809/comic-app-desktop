@@ -17,6 +17,10 @@ import com.baimiao.desktop.data.download.DownloadStore
 import com.baimiao.desktop.data.settings.SettingsStore
 import com.baimiao.desktop.data.source.SourceRegistry
 import com.baimiao.desktop.data.source.defaultSourceHttpClient
+import com.baimiao.desktop.data.sync.SyncRecoveryStore
+import com.baimiao.desktop.data.sync.SyncService
+import com.baimiao.desktop.data.sync.webdav.OkHttpWebDavClient
+import com.baimiao.desktop.data.sync.webdav.WebDavConfigStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,7 +31,8 @@ import java.io.Closeable
 import java.nio.file.Files
 
 /**
- * Application-level wiring. Everything is local; no account, analytics or remote sync lives here.
+ * Application-level wiring. Everything is local by default; optional WebDAV sync only runs when
+ * the user explicitly triggers it on the sync page. No account or analytics lives here.
  */
 class AppContainer private constructor(
     val paths: AppPaths,
@@ -75,6 +80,15 @@ class AppContainer private constructor(
         progress = progressCoordinator,
     )
     val backupService = BackupService(library, settingsStore)
+    val syncRecoveryStore = SyncRecoveryStore(paths.root.resolve("recovery"))
+    val webDavConfigStore = WebDavConfigStore(paths.root.resolve("webdav.json"))
+    val webDavClient = OkHttpWebDavClient()
+    val syncService = SyncService(
+        repository = library,
+        webDavClient = webDavClient,
+        configStore = webDavConfigStore,
+        recoveryStore = syncRecoveryStore,
+    )
     val keepAwake = KeepAwakeController()
 
     private var closed = false

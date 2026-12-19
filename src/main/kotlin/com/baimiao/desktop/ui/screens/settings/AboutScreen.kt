@@ -1,5 +1,6 @@
 package com.baimiao.desktop.ui.screens.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -64,8 +66,8 @@ internal object AboutStrings {
 
     fun privacyBody(rootPath: String): String =
         "你的书架、阅读进度、搜索记录、偏好设置与离线下载只保存在本机数据目录：\n$rootPath\n" +
-            "应用不创建账号、不接入遥测或广告，也不会上传阅读数据。加载网络图片与内容时，请求只会直接发送到你选择的内容源及其图片 CDN，搜索时还会发送搜索词。" +
-            "在线图片进入最多 256 MB 的本地缓存，可在设置中清除；支持导出与导入本地 JSON 备份，但不包含离线图片文件。"
+            "应用不创建账号、不接入遥测或广告；只有你主动浏览在线内容或手动执行 WebDAV 同步时才会发送对应请求。WebDAV 账号密码只保存在本机并受系统加密保护，同步仅上传书架、浏览历史与阅读进度，不包含搜索记录、设置、离线下载或图片缓存。" +
+            "加载网络图片与内容时，请求只会直接发送到你选择的内容源及其图片 CDN，搜索时还会发送搜索词。在线图片进入最多 256 MB 的本地缓存，可在设置中清除；支持导出/导入 baimiao-sync 同步包，并保留旧版本地完整备份导入兼容。"
 }
 
 @Composable
@@ -94,6 +96,15 @@ fun AboutScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(24.dp))
+        Image(
+            painter = painterResource("icon.png"),
+            contentDescription = "白描应用图标",
+            modifier = Modifier
+                .size(72.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .testTag("about_app_icon"),
+        )
+        Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = AboutStrings.brand,

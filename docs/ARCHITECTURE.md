@@ -9,12 +9,12 @@
 | 语言 / 运行时 | Kotlin 2.1.21，JVM 21（GitHub Actions `windows-latest` 上由 Temurin 21 打包） |
 | UI | Compose Multiplatform Desktop 1.8.2（Material 3 仅作基础组件，视觉全部走白描纸墨令牌） |
 | 异步 | kotlinx.coroutines 1.10.2（Core + Swing） |
-| 网络 | OkHttp 4.12.0 + Jsoup 1.18.3 + kotlinx.serialization 1.8.1 |
+| 网络 | OkHttp 4.12.0 + Jsoup 1.18.3 + kotlinx.serialization 1.8.1；WebDAV 使用 OkHttp（HTTPS + Basic Auth、禁用重定向、递归 MKCOL） |
 | 图片 | Coil 3.2.0（Compose + OkHttp fetcher），内存缓存 + 256 MB 磁盘缓存；预览版额外注册 `jmimg://` 与 `demoimg://` fetcher |
-| 持久化 | SQLite JDBC 3.49.1.0，`PRAGMA user_version` 显式版本；JSON 设置原子写入 |
-| 原生集成 | JNA 5.17.0（`kernel32!SetThreadExecutionState` 防休眠）+ JNA Platform（COM `INetworkCostManager` 读取 Windows 计费网络状态） |
+| 持久化 | SQLite JDBC 3.49.1.0，`PRAGMA user_version` 显式版本；JSON 设置/WebDAV 配置原子写入 |
+| 原生集成 | JNA 5.17.0（`kernel32!SetThreadExecutionState` 防休眠）+ JNA Platform（COM `INetworkCostManager` 读取 Windows 计费网络状态；Windows DPAPI `CryptProtectData` / `CryptUnprotectData` 保护 WebDAV 凭据） |
 | 打包 | Compose Desktop `nativeDistributions`（jpackage MSI / EXE + 便携 zip），仅在 GitHub Actions 构建；正式版包名 `Baimiao`、预览版 `BaimiaoPreview` |
-| 测试 | JUnit 4 + kotlinx-coroutines-test + MockWebServer + Compose Desktop UI Test JUnit4（offscreen） |
+| 测试 | JUnit 4 + kotlinx-coroutines-test + MockWebServer + okhttp-tls（本地 HTTPS 测试证书）+ Compose Desktop UI Test JUnit4（offscreen） |
 | 供应链 | CI 尽力生成 SPDX SBOM（Syft/Anchore action）与 `actions/attest@v4` 来源/SBOM 证明 |
 
 ## 2. 目录结构
@@ -22,8 +22,8 @@
 ```
 src/main/kotlin/com/baimiao/desktop/
   Main.kt                     应用入口、窗口状态、系统托盘、后台下载通知、关窗策略
-  App.kt                      RootTab 侧栏、Overlay 栈、Onboarding 门禁、全局快捷键、备份导入与 Snackbar
-  AppContainer.kt             唯一装配点：设置/数据库/来源注册表/预览 SPI/Coil/下载/进度/Catalog/备份/防休眠
+  App.kt                      RootTab 侧栏、Overlay 栈、Onboarding 门禁、全局快捷键、旧版备份导入兼容与 Snackbar
+  AppContainer.kt             唯一装配点：设置/数据库/来源注册表/预览 SPI/Coil/下载/进度/Catalog/旧版备份/同步（syncService、webDavConfigStore、syncRecoveryStore、webDavClient）/防休眠
   core/
     AppInfo.kt                版本（baseVersion/displayVersion）与 edition（RELEASE/PREVIEW）
     AppPaths.kt               %APPDATA%/Baimiao 等数据目录解析
@@ -36,14 +36,18 @@ src/main/kotlin/com/baimiao/desktop/
     settings/                 设置模型、默认值/归一化、JSON 原子存储
     source/                   官方来源（咚漫默认、MangaDex）、SourceRegistry、PreviewSourceProvider SPI、HTTP/限流工具、SourceSpeedTester
     db/                       SQLite schema、LibraryRepository（书架/历史/进度/批量已读/统计/搜索历史/缓存）
-    backup/                   本地 JSON 备份导出/导入
+    backup/                   旧版完整备份（BackupEnvelope v1，仅保留有限兼容导入，不参与跨端同步）
+    sync/                     SyncModels、SyncPackageCodec、SyncService、SyncRecoveryStore（三表同步包/LWW/导入导出/覆盖恢复）
+    sync/webdav/              WebDavConfig（含 WebDavPaths）、WebDavConfigStore、WebDavClient、DpapiSecretCipher（DPAPI；URL 规范化、本地凭据加密、测试连接/GET/PUT/递归 MKCOL）
     download/                 downloads.db CAS 状态机、DownloadManager、DownloadNetworkPolicy + WindowsNetworkCost、DownloadRetryPolicy、ImageSignature、OkHttp 单页下载
     update/                   UpdateChecker（GitHub Releases API 元数据检查）
     CatalogService.kt         来源 + 本地优先缓存 + 已下载页面解析 + 进度桥接
   ui/
     theme/                    纸墨色板、字体层级、阅读器绝对色板
     components/               品牌、按钮、芯片、封面占位、空/错/加载态、确认弹窗、SelectableCopyText、Snackbar
-    screens/                  home、onboarding、discover、search、detail、library、history、downloads、profile、settings/*、reader
+    screens/                  home、onboarding、discover、search、detail、library、history、downloads、sync、profile、settings/*、reader
+    screens/sync/             数据同步与备份页（WebDAV 配置/测试连接/三项操作、导出导入合并/覆盖导入/清空本地同步数据）
+src/main/resources/icon.png, icon.ico   与 Android 自适应启动图标对齐的桌面图标（512×512 PNG + 16–256 多尺寸 ICO）
 src/preview/kotlin/com/baimiao/desktop/preview/
   DesktopPreviewSourceProvider.kt   ServiceLoader 实现：装配 5 个预览源、JM 域/API/图片下载器、Coil fetcher
   sources/                   ManhuasheSource/Parser、ZaimanhuaSource/Parser、CopyMangaSource/Parser、PreviewImageHeaders
@@ -97,10 +101,12 @@ Windows 数据根目录：`%APPDATA%\Baimiao`（macOS `~/Library/Application Sup
 | `baimiao.db` | `bookshelf`、`reading_history`、`chapter_progress`、`comic_cache`、`search_history`；`PRAGMA user_version` 当前为 1 |
 | `downloads.db` | `download_tasks`、`download_pages`；`PRAGMA user_version` 当前为 1 |
 | `settings.json` | 主题、默认来源、阅读设置（含亮度/章条数）、下载并发、`wifiOnlyDownloads`、`onboardingComplete`、`confirmedAdultSourceIds`、`lastUpdateCheck`、窗口大小/位置；临时文件 + 原子替换 |
+| `webdav.json` | WebDAV 地址、用户名、远端目录、文件名与经 Windows DPAPI 加密的密码凭据；不含明文密码，不进入同步包、导出文件或日志 |
+| `recovery/` | 覆盖导入前的本地恢复快照 `latest.json` / `previous.json`（同一 `baimiao-sync` v1 格式，仅保留最近两份） |
 | `downloads/` | 离线页面（`<source>/<comic>/<chapter>/page_XXXX.ext`，扩展名按魔数确定）与临时 `.part` 文件 |
 | `image-cache/` | Coil 磁盘缓存（256 MB） |
 | `preview-jm-domains.json` | 仅预览版使用 JMComic 时出现的图床健康度缓存（无凭据/Cookie） |
-| `backups/` | 应用默认导出的备份目录（也可另存到任意位置） |
+| `backups/` | 应用默认文件保存目录（同步包导出与旧版备份也可另存到任意位置） |
 
 ### 4.1 语义要点
 
@@ -111,9 +117,57 @@ Windows 数据根目录：`%APPDATA%\Baimiao`（macOS `~/Library/Application Sup
 - `getReadingStats(nowMillis)` 返回书架数、已完成章节数、本周章节数与本周活跃天数（本地时区周一 00:00 起算）。
 - 进度通过应用级 `ProgressCoordinator` 写入：同章节更新合并（conflation）、单飞 worker、`flush()` 等待全部落盘；切章前、应用退出/关窗前调用，退出不依赖协程 scope 是否已取消。
 - 设置 `normalized()` 是持久化与运行时边界：亮度按 Android 约定归一（`<0/NaN` = 跟随系统，`0..1` 自定义）；章节条数 5–20；下载并发 1–4；默认源按版本允许白名单与成人确认状态归一（正式版永远回落到 `dongman`，未确认时 `jmcomic` 不保留为默认源）；非预览版清空成人确认记录。
-- 备份为 JSON（schemaVersion 1，含应用版本、导出时间、设置、书架、历史、章节进度、作品/章节缓存与搜索历史）。离线图片文件不进入 JSON 备份；导入不会删除已有下载文件。
+- 旧版完整备份（`BackupEnvelope` schemaVersion 1）包含应用版本、导出时间、设置、书架、历史、章节进度、作品/章节缓存与搜索历史；离线图片文件不进入 JSON 备份，导入不会删除已有下载文件。该格式仅保留有限兼容导入，不参与跨端同步；新版导出/导入/WebDAV 统一使用 §5 的 `baimiao-sync` 三表同步包。
 
-## 5. 下载状态机与后台
+## 5. 数据同步与备份（`baimiao-sync` v1）
+
+同步协议细节以 [`docs/SYNC_PROTOCOL.md`](SYNC_PROTOCOL.md) 为准；本节说明桌面端实现结构。
+
+### 5.1 同步包与三表范围
+
+- **同步范围**：仅 SQLite 的 `bookshelf`（书架收藏）、`reading_history`（浏览/阅读历史）、`chapter_progress`（每章进度与已读状态）三张表；协议 wire 表名为 `bookshelf`、`history`、`chapterProgress`。搜索历史 `search_history`、`settings.json`、`comic_cache`、下载任务/离线页面、图片缓存、成人预览源确认记录及 WebDAV 配置/凭据均不进入同步包。
+- **信封**：`format = "baimiao-sync"`、`formatVersion = 1`、`source = "windows"`、`exportedAt`（Unix 毫秒）、`tables.{bookshelf,history,chapterProgress}` 与仅作展示的 `summary`；未知字段忽略。字段映射、枚举 wire string（`status`、`contentRating`、可选 `comicStatus`）与 Android 端字段差异遵循协议 §3。
+- **校验**：`SyncPackageCodec` 在写入任何数据前完成整包校验：类型/必填字段/非负整数时间戳/页码边界/主键非空/合法枚举/数组元素字符串；未知枚举整包拒绝，不静默降级。`tables` 必须为对象，缺失表按空数组处理，存在但不是数组则拒绝；同表重复主键在校验全部结构后按出现顺序后者胜出，写入端按主键 Unicode 升序稳定排序且禁止重复键。原始 UTF-8 JSON 上限 **32 MiB**（导出、上传、文件读取与解析统一按该上限拒绝；需求沟通中的 30/32 MiB 口径以协议 32 MiB 为准），读取解析使用有界读取，超限直接拒绝且不改本地或云端。
+- **模型**：`SyncModels` 定义信封、三表记录、`SyncTableCounts`、`SyncModelValidator` 与主键码点比较；`SyncPackageCodec` 负责序列化、严格解析/校验与与本地记录的转换。`LibraryRepository` 增加 `exportSyncTables`（从 `bookshelf`/`reading_history`/`chapter_progress` 读取并按协议映射，桌面端不持久化的 `mangaTitle`/`chapterTitle` 尽力从历史与 `comic_cache` 补齐，缺失写空串）、`mergeSyncTables`（单事务 SQL `ON CONFLICT ... WHERE excluded.updated_at > updated_at` LWW）、`replaceSyncTables`（单事务清空后按原值导入）与 `clearSyncTables`（单事务只清三表）。
+- **文件写入**：导出采用同目录临时文件 + 原子替换（不支持原子移动时回退替换）；同步文件默认名 `baimiao-sync-YYYYMMDD-HHmm.json`。
+
+### 5.2 LWW 合并与删除/并发语义
+
+- **LWW**：按主键查找本地记录；不存在则插入；来源 `updatedAt` **严格大于** 本地 `updatedAt` 时整条 `REPLACE` 覆盖；相等、更旧或本地更新则保留本地（平局本地胜）。不做字段级合并或版本向量。合并只在单事务中写三表，失败回滚。
+- **删除**：v1 无墓碑或删除集合。本地移除书架、隐藏/清空历史、清空进度或“清空本地同步数据”都是本地物理删除，不产生同步记录；云端仍存在的旧记录会在双向同步/下载合并时被重新导入（“复活”）。“上传云端”会用本地全量三表覆盖云端，云端独有记录被移除（破坏性操作，UI 二次确认）。
+- **并发**：v1 不发送 ETag/`If-Match`/`If-None-Match`；多设备同时写入时后写者整份覆盖云端，可能丢失先写方改动。文档与 UI 明确提示此限制。
+- **部分失败**：`synchronize` 的本地合并事务提交成功后，若目录创建或 PUT 失败不回滚本地合并结果；错误提示说明“本地已合并，但上传云端失败”，可重试“上传云端”或再次双向同步。下载合并失败、校验失败或文件 404 均不改动本地。
+
+### 5.3 操作语义与恢复快照
+
+`SyncService` 统一编排本地文件操作与 WebDAV 操作：
+
+| 操作 | 语义 |
+| --- | --- |
+| 双向同步 `synchronize` | GET 云端包（404 视为云端空包并标记首次创建）→ 完整校验 → LWW 合并进本地单事务 → 导出合并后的本地全量包 → 递归 MKCOL → PUT 整份覆盖云端（200/201/204 成功）。 |
+| 上传云端 `upload` | 直接导出本地三表全量包 → 递归 MKCOL → PUT 覆盖云端文件；不先 GET/合并，属破坏性操作，执行前二次确认。 |
+| 下载合并 `downloadMerge` | GET 云端包（404 报错且不改本地）→ 校验 → LWW 合并进本地；**不回写云端**。 |
+| 导出备份 | 从本地三表生成 `baimiao-sync` v1 JSON，经保存对话框写出（临时文件 + 原子替换）；不包含搜索、设置、下载、缓存、WebDAV 配置/密码。 |
+| 导入合并 | 读取文件并完整校验 → 单事务 LWW 合并进本地三表；不修改云端；无效/版本过新/解析失败不改本地。 |
+| 覆盖导入 | 二次确认后由 `SyncRecoveryStore` 先把当前本地三表写成 `recovery/latest.json`（旧 `latest.json` 轮换为 `previous.json`，保留最近两份；任一步失败立即中止且不改数据），再在单事务中清空三表并按文件内容导入；不影响搜索、设置、下载、缓存、WebDAV 配置、云端与恢复快照。 |
+| 清空本地同步数据 | 独立入口与二次确认，仅单事务清空三张同步表；不删除 `comic_cache`、搜索、设置、下载、图片缓存、`webdav.json`、云端文件或 `recovery/` 快照。提示用户之后“上传云端”会以空三表覆盖云端、“双向同步”可能重新导入云端旧记录。 |
+
+`SyncRecoveryStore` 保存的快照与同步包同格式（`baimiao-sync` v1），位于数据目录 `recovery/`，仅本机保存、不上传，仍受用户目录权限保护。旧版 `BackupService`（`BackupEnvelope` schemaVersion 1）保留为完整备份兼容导入入口，不参与跨端同步；UI 文案需与三表同步包区分。
+
+### 5.4 WebDAV 路径规范化与本地凭据
+
+- **`WebDavPaths`**：强制 `https://`，拒绝 `http://`、带 query/fragment/userinfo 的地址；`serverUrl` trim 并在路径末尾补 `/`、保留已有路径前缀；`remoteDir` 去首尾 `/`，允许为空，拒绝空段、`.`、`..`、`\` 与控制字符；`fileName` 非空，拒绝 `.`、包含 `..`、包含 `/` 或 `\` 及控制字符。拼接 URL 时对 `remoteDir` 各段和 `fileName` 按 UTF-8 做路径编码，不重复编码 `serverUrl` 已有前缀。
+- **`WebDavConfigStore` / `DpapiSecretCipher`**：把规范化后的 `serverUrl`、用户名、密码密文（`passwordProtected`）、`remoteDir`、`fileName` 以 `version = 1` JSON 原子写入数据目录 `webdav.json`（临时文件 + 原子替换）；保存后后续操作自动复用，重启应用无需重输。密码经 `SecretCipher` 接口加密：Windows 上 `DpapiSecretCipher` 由 JNA Platform 调用 `Crypt32Util.cryptProtectData` / `cryptUnprotectData`（当前用户 DPAPI）并将密文 Base64 存入文件，不写明文；非 Windows 开发/测试环境退化为可逆的本地混淆（不作为安全加密），测试可注入替代 `SecretCipher` 实现。界面密码掩码显示；配置与密码不进入同步包、导出文件、云端文件、错误提示或日志。
+- **`WebDavClient`**：OkHttp 客户端禁用重定向（`followRedirects(false)`、`followSslRedirects(false)`，不跟随 3xx，避免把 `Authorization` 转发到其他地址）；收到 3xx 返回可读错误并提示修正地址。使用 HTTP Basic Auth（仅通过 HTTPS）、连接 15s / 读取 30s / 写入 60s / 整次调用 120s 超时；统一 `Accept: application/json`，PUT 使用 `Content-Type: application/json; charset=utf-8`。
+- **测试连接**：仅对规范化 `serverUrl` 发送 `OPTIONS`（返回 405/501 时回退 `PROPFIND` + `Depth: 0`）；2xx/207 视为成功，401/403 提示认证/权限问题，其他状态提示可读错误；**不保存配置、不创建 `remoteDir`、不上传数据**。
+- **GET/PUT/MKCOL**：GET 200 有界读取并校验 JSON，404 按操作语义处理（双向视为空、下载合并报错），其他状态失败不改数据；PUT 前先确保目录存在，逐级 `MKCOL`：`201` 成功、`405` 视为已存在、`409` 先递归创建父目录后重试（单级最多重试一次），`401/403` 直接报认证/权限错误；PUT 返回 `200/201/204` 成功，其他状态失败。v1 不使用 WebDAV `DELETE`。
+
+### 5.5 AppContainer 装配与 UI
+
+- `AppContainer` 创建 `webDavConfigStore`、`webDavClient`、`syncRecoveryStore` 与 `syncService`（使用 `library`、`webDavConfigStore`、`webDavClient`、`syncRecoveryStore` 及路径），与既有 `settingsStore`、`library`、`backupService` 一同供界面使用；同步仅由用户操作触发，没有后台协程或定时调度。
+- `ui/screens/sync/` 提供“数据同步与备份”页面（从设置中的“数据同步与备份”入口或“我的”中的“数据同步”快捷入口进入）：WebDAV 配置表单（保存配置、“测试连接”使用当前表单输入验证且不保存配置/不建目录、密码掩码输入、已保存配置提示）、三项 WebDAV 操作按钮（双向同步、上传云端、下载合并）与结果/错误提示、文件操作（导出备份、导入合并、覆盖导入、清空本地同步数据）；上传云端、覆盖导入与清空本地同步数据均有二次确认与风险说明，同一时刻只运行一个操作。`SettingsScreen` 提供同步页入口，不再提供旧版完整备份导出/导入按钮；旧版完整备份导入入口（`Ctrl+O`）保留兼容，不参与跨端同步，也不属于 `baimiao-sync` 三表流程。预览版/正式版共用同一同步实现，无预览专属同步数据。
+
+## 6. 下载状态机与后台
 
 `QUEUED → DOWNLOADING → COMPLETED`，可暂停为 `PAUSED`、失败为 `FAILED`；恢复/重试回到 `QUEUED`。所有状态迁移使用 SQL CAS（`WHERE state IN (...)`）。
 
@@ -128,7 +182,7 @@ Windows 数据根目录：`%APPDATA%\Baimiao`（macOS `~/Library/Application Sup
 - 下载页清单持久化在 `download_pages`；阅读器优先使用已验证本地文件，缺失页回退远程 URL，因此断网时已下载章节仍可读。
 - 应用关闭/托盘：当有 `QUEUED`/`DOWNLOADING` 任务且系统托盘可用时，关闭主窗口改为保存窗口状态、隐藏窗口并最小化到托盘，`DownloadManager` 继续工作；隐藏期间任务完成/失败用 `TrayIcon.displayMessage` 通知。托盘菜单“退出”或没有托盘/活动任务时执行安全退出：释放防休眠、`flushProgress`、`DownloadManager.shutdown()` 保存并回队活动任务、关闭图片缓存与数据库。
 
-## 6. 阅读器
+## 7. 阅读器
 
 - **状态与身份**：章节/页面以 `chapterId + pageIndex` 稳定标识定位，不用列表整数下标作为业务身份；条目 key 为 `page:<chapterId>:<pageIndex>` 与 `divider:<chapterId>`。`ReaderSessionController` 管理页面缓存、章节切换、预加载与进度记录。
 - **进度条**：`SeekBarMath` 移植 Android 的拖动语义：拖动只更新草稿并实时显示“第 N 页 / 共 M 页”，逐页吸附；松手才提交；pending 预览仅在到达真实页、外部翻页或切章时清理。无声音/震动。
@@ -142,18 +196,19 @@ Windows 数据根目录：`%APPDATA%\Baimiao`（macOS `~/Library/Application Sup
 - **设置**：纵向/左右、LTR/RTL、背景（纸色/夜色/纯黑）、图片适配（宽度/高度/原始）、页间距、常亮、省流、页码、预加载页数 0–4、亮度，即时生效并持久化；设置页与抽屉共用同一份 `ReaderSettings`。常亮仅在窗口可见且开启设置时持有，隐藏到托盘时释放。
 - **离线与快捷键**：已下载章节优先读取本地文件；加载中、失败、重试有明确页内状态。`Space/PageDown` 下一页、`PageUp` 上一页、方向键按模式/方向翻页、`Home/End` 首末页、`Esc` 关闭浮层/目录/设置或退出全屏、`F11` 全屏、`[`/`]` 上下话、`+`/`-`/`0` 缩放。
 
-## 7. UI 与主题
+## 8. UI 与主题
 
 - 纸墨设计令牌来自 Android `DESIGN.md`：冷纸 `#F2F1EA/#0F1110`、墨色、靛蓝 `#263A57/#AFC2D8`、朱砂 `#A8342A/#E4765D`、0.6dp 细线、3–5dp 小圆角、无阴影卡片墙。
 - 品牌衬线字体 `baimiao_serif.otf` 来自 Android 项目（SIL OFL 1.1，许可证见 `licenses/OFL-BaimiaoSerif.txt`），仅 Normal 字重；界面控件用系统 Sans。
+- 应用图标与 Android 自适应启动图标对齐：同一靛蓝底、打开的书与朱砂印章；`src/main/resources/icon.png`（512×512 PNG）与 `icon.ico`（16–256 多尺寸 ICO）由 Android 的 `ic_launcher_foreground` + `launcher_background` 生成，用于窗口图标、关于页/界面品牌标识以及 Windows 安装器与快捷方式（`build.gradle.kts` 的 `iconFile` 读取 `icon.ico`）。
 - 首次启动由 `settings.onboardingComplete` 门禁进入 `OnboardingScreen`（两步：欢迎/翻页模式与方向/主题；预览版显示预览声明）；完成后或“先逛逛”跳过才进入主壳。
-- 主壳左侧固定 7 个根标签：**首页 / 发现 / 书架 / 历史 / 下载 / 我的 / 设置**；预览版显示“预览版”印记。子页使用 Overlay 栈（详情、阅读器、搜索结果、阅读设置、内容源、测速、关于、隐私与许可），`Esc`/返回逐级弹栈，侧栏根页与 Overlay 不混用状态。
+- 主壳左侧固定 7 个根标签：**首页 / 发现 / 书架 / 历史 / 下载 / 我的 / 设置**；预览版显示“预览版”印记。子页使用 Overlay 栈（详情、阅读器、搜索结果、阅读设置、内容源、测速、数据同步与备份、关于、隐私与许可），`Esc`/返回逐级弹栈，侧栏根页与 Overlay 不混用状态。
 - 明暗主题跟随设置/系统；启动时同步读取设置避免闪白。
 - 可访问性与交互：所有按钮/图标有中文可访问名称、2dp 焦点边框；弹层（搜索历史、筛选、确认、目录、设置）有固定头/底部操作区与 `Esc` 层级关闭；`BaimiaoConfirmDialog` 带 `baimiao_confirm_dialog` 测试标记；侧栏项带 `sidebar_tab_<TAB>` 测试标记，便于 Compose UI 测试。
-- 确认弹层：清除缓存/搜索/阅读数据、恢复备份、切换成人源、删除下载等破坏性操作都有二次确认；成人源确认记录保存到 `confirmedAdultSourceIds`。
+- 确认弹层：清除缓存/搜索/阅读数据、覆盖导入、（同步页）上传云端、清空本地同步数据、恢复旧版备份、切换成人源、删除下载等破坏性操作都有二次确认；成人源确认记录保存到 `confirmedAdultSourceIds`。
 - Snackbar 显式使用 `paperRaised + rule + ink`，不依赖 Material 默认反色。
 
-## 8. 云端构建与发布
+## 9. 云端构建与发布
 
 本地不执行任何 Gradle 构建；全部校验在 GitHub Actions `.github/workflows/windows.yml`：
 
@@ -165,13 +220,15 @@ Windows 数据根目录：`%APPDATA%\Baimiao`（macOS `~/Library/Application Sup
 6. WiX MSI/EXE 的安装器元数据（description/copyright/menuGroup）保持 ASCII，避免 1252 代码页错误；应用 UI 为中文。ProGuard release 保持禁用，避免 jsoup/JNA 反射告警导致构建失败。
 7. 独立工作流 `.github/workflows/live-smoke.yml` 每日/手动以 `BAIMIAO_LIVE_SMOKE=1` 运行 `OfficialSourcesLiveSmokeTest`（普通 CI 中该测试 skip）。
 
-## 9. 已知限制
+## 10. 已知限制
 
 - 无可信 Authenticode 代码签名证书；SmartScreen 未知发布者提示无法消除，未伪造签名；SBOM/attestation 尽力而为。
 - 更新检查只做 GitHub Releases API 提示 + 打开浏览器，不做静默安装；仓库私有/未发布时 404 走可读提示；`lastUpdateCheck` 只记录最近检查时间，不后台自动轮询。
 - 预览源为非官方公开页面/API 适配，可能随站点变化；JMComic 为成人内容预览源且不支持离线下载；演示书库为原创离线示例。正式版编译期不包含任何预览代码/端点/密钥。
-- 备份只包含数据库与设置，不含离线图片文件与下载任务；导入不改动本机 `downloads.db` 与已有离线文件，换机后需重新下载离线章节。
-- 不提供 CBZ/EPUB 本地导入、账号、云同步、评论、OCR/翻译。
+- 数据同步仅覆盖书架、历史、章节进度三表，不含搜索记录、设置、`comic_cache`、下载、图片缓存、成人确认或 WebDAV 配置；旧版完整备份（`BackupEnvelope` schemaVersion 1）只保留有限兼容导入，不参与跨端同步，导入旧备份不改动本机 `downloads.db` 与已有离线文件。
+- 同步为 v1 手动操作：无后台/定时自动同步、无客户端加密（HTTPS 上的明文 JSON）、无 ETag/`If-Match` 并发保护（多设备同时写入可能后写覆盖先写）、无墓碑/删除传播（本机删除或清空后云端旧记录可能在双向同步/下载合并时复活）；“上传云端”为破坏性全量覆盖，UI 需二次确认。
+- WebDAV 密码仅本机 DPAPI 加密保存，不进入同步包/导出文件/云端文件/日志；换 Windows 用户或重装后需重新输入密码。真实 WebDAV 服务的连接与端到端同步需手工验收，自动化测试仅使用本地 MockWebServer/夹具。
+- 不提供 CBZ/EPUB 本地导入、账号、后台自动同步、客户端加密同步、评论、OCR/翻译。
 - 图片以原始分辨率加载，大图占用内存较多；离线图片下载支持 JPEG/PNG/GIF/WebP/AVIF 魔数识别，但阅读器渲染仍由 Coil/Skiko 决定格式支持。
 - 在线来源页面结构/接口可能随官网改版变化；解析器有夹具单测，但无法保证第三方站点永久不变。
-- Windows 实机触摸屏多指捏合、真实计费网络切换与托盘通知交互建议人工走查；CI 覆盖纯逻辑、假策略、MockWebServer 与 offscreen UI 测试。
+- Windows 实机触摸屏多指捏合、真实计费网络切换、托盘通知、WebDAV 真实服务（Nextcloud/坚果云等应用密码）端到端连接与同步建议人工走查；CI 覆盖纯逻辑、假策略、MockWebServer/okhttp-tls 本地 HTTPS 与 offscreen UI 测试，不访问外网。
