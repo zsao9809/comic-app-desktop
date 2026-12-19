@@ -165,7 +165,7 @@ class ReaderInteractionMathTest {
         assertEquals(PageTurn.PREVIOUS, horizontalScrollPageTurn(deltaX = -1f, deltaY = 0f, direction = ReadingDirection.RTL))
         // Boundary magnitudes at the epsilon threshold still count.
         assertEquals(PageTurn.NEXT, horizontalScrollPageTurn(deltaX = -0.01f, deltaY = 0f, direction = ReadingDirection.LTR))
-        assertEquals(PageTurn.PREVIOUS, horizontalScrollPageTurn(deltaX = 0.01f, deltaY = 0f, direction = ReadingDirection.RTL))
+        assertEquals(PageTurn.NEXT, horizontalScrollPageTurn(deltaX = 0.01f, deltaY = 0f, direction = ReadingDirection.RTL))
     }
 
     @Test

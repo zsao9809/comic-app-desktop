@@ -135,8 +135,13 @@ class DownloadManager(
             _lastMessage.value = "该章节暂不支持离线下载。"
             return null
         }
-        val taskId = store.enqueueTask(comic, chapter)
-        failQueuedTaskIfLowDisk(taskId)
+        // Serialize the insert and disk preflight with the scheduler so a background schedule()
+        // (settings/network monitor) cannot claim and start the task before the preflight fails it.
+        val taskId = mutex.withLock {
+            val id = store.enqueueTask(comic, chapter)
+            failQueuedTaskIfLowDisk(id)
+            id
+        }
         refresh()
         schedule()
         return taskId
@@ -153,26 +158,32 @@ class DownloadManager(
     }
 
     suspend fun resume(taskId: Long) {
-        val resumed = store.transition(
-            id = taskId,
-            allowedFrom = setOf(DownloadState.PAUSED),
-            to = DownloadState.QUEUED,
-        )
+        val resumed = mutex.withLock {
+            val ok = store.transition(
+                id = taskId,
+                allowedFrom = setOf(DownloadState.PAUSED),
+                to = DownloadState.QUEUED,
+            )
+            if (ok) failQueuedTaskIfLowDisk(taskId)
+            ok
+        }
         if (resumed) {
-            failQueuedTaskIfLowDisk(taskId)
             refresh()
             schedule()
         }
     }
 
     suspend fun retry(taskId: Long) {
-        val retried = store.transition(
-            id = taskId,
-            allowedFrom = setOf(DownloadState.FAILED),
-            to = DownloadState.QUEUED,
-        )
+        val retried = mutex.withLock {
+            val ok = store.transition(
+                id = taskId,
+                allowedFrom = setOf(DownloadState.FAILED),
+                to = DownloadState.QUEUED,
+            )
+            if (ok) failQueuedTaskIfLowDisk(taskId)
+            ok
+        }
         if (retried) {
-            failQueuedTaskIfLowDisk(taskId)
             refresh()
             schedule()
         }

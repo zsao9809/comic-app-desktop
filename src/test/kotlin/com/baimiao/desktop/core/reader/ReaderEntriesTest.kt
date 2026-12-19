@@ -773,9 +773,9 @@ class ReaderEntriesTest {
         assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = -1))
         assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = -100))
 
-        // First loaded chapter is A; only its first page triggers by default (threshold = 1).
+        // First loaded chapter is A; its first two pages are within threshold = 1 page step.
         assertTrue(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 0))
-        assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 1))
+        assertTrue(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 1))
         assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 2))
         // Divider before B and any B page never trigger loading before A.
         assertFalse(shouldPreloadPreviousVertical(entries, firstVisibleIndex = 3))
@@ -831,7 +831,9 @@ class ReaderEntriesTest {
         assertTrue(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 0))
         assertTrue(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 0, threshold = -1))
         assertTrue(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 1))
-        assertFalse(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 2))
+        // A1 is one page step from A0, within the default threshold = 1; threshold = 0 excludes it.
+        assertTrue(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 2))
+        assertFalse(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 2, threshold = 0))
         assertFalse(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 3)) // divider B
         assertFalse(shouldPreloadPreviousVertical(handcrafted, firstVisibleIndex = 4))
 
