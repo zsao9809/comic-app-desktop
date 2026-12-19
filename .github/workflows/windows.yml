@@ -50,6 +50,23 @@ jobs:
         shell: pwsh
         run: ./gradlew --no-daemon --stacktrace packageReleaseDistributionForCurrentOS
 
+      - name: Show packaging logs on failure
+        if: failure()
+        shell: pwsh
+        run: |
+          if (Test-Path build/compose/logs) {
+            Get-ChildItem -Path build/compose/logs -Recurse -File | ForEach-Object {
+              Write-Host "===== $($_.FullName) ====="
+              Get-Content -Path $_.FullName -Encoding UTF8
+            }
+          }
+          if (Test-Path build/compose/tmp) {
+            Get-ChildItem -Path build/compose/tmp -Filter 'packageRelease*.args.txt' | ForEach-Object {
+              Write-Host "===== $($_.FullName) ====="
+              Get-Content -Path $_.FullName -Encoding UTF8
+            }
+          }
+
       - name: Collect Windows artifacts and checksums
         shell: pwsh
         run: ./scripts/package-windows.ps1
