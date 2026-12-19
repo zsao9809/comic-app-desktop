@@ -31,6 +31,7 @@ class WebDavClientTest {
     fun setUp() {
         heldCertificate = HeldCertificate.Builder()
             .addSubjectAlternativeName("localhost")
+            .addSubjectAlternativeName("127.0.0.1")
             .build()
         serverCertificates = HandshakeCertificates.Builder()
             .heldCertificate(heldCertificate)

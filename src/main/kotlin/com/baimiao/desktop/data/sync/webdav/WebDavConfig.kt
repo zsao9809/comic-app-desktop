@@ -76,7 +76,11 @@ object WebDavPaths {
         val authorityEnd = afterScheme.indexOfAny(charArrayOf('/', '?', '#')).let { index ->
             if (index == -1) afterScheme.length else index
         }
-        if (afterScheme.substring(0, authorityEnd).contains('@')) {
+        val authority = afterScheme.substring(0, authorityEnd)
+        if (authority.isBlank() || authority.startsWith(':') || authority.endsWith(':')) {
+            throw WebDavException("WebDAV 地址缺少主机名。")
+        }
+        if (authority.contains('@')) {
             throw WebDavException("WebDAV 地址不能包含用户名或密码。")
         }
         val parsed = trimmed.toHttpUrlOrNull()
