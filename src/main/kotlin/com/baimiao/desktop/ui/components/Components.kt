@@ -1,0 +1,625 @@
+package com.baimiao.desktop.ui.components
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
+import coil3.compose.AsyncImage
+import com.baimiao.desktop.ui.theme.BaimiaoSerif
+import com.baimiao.desktop.ui.theme.BaimiaoTheme
+import com.baimiao.desktop.ui.theme.BaimiaoType
+import java.io.File
+import kotlin.math.absoluteValue
+
+val LocalImageLoader = staticCompositionLocalOf<ImageLoader> {
+    error("LocalImageLoader was not provided")
+}
+
+@Composable
+fun Hairline(modifier: Modifier = Modifier, color: Color = BaimiaoTheme.colors.rule) {
+    Box(modifier.fillMaxWidth().height(0.6.dp).background(color))
+}
+
+@Composable
+fun BrandMark(modifier: Modifier = Modifier, compact: Boolean = false) {
+    val colors = BaimiaoTheme.colors
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "白描",
+            style = if (compact) BaimiaoType.headlineSmall else BaimiaoType.headlineMedium,
+            color = colors.ink,
+        )
+        Spacer(Modifier.width(7.dp))
+        Box(
+            modifier = Modifier
+                .size(if (compact) 16.dp else 18.dp)
+                .clip(RoundedCornerShape(1.5.dp))
+                .background(colors.seal),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "白",
+                color = colors.onIndigo,
+                fontFamily = BaimiaoSerif,
+                fontSize = if (compact) 10.sp else 11.sp,
+                lineHeight = 12.sp,
+            )
+        }
+    }
+}
+
+@Composable
+fun BaimiaoButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    primary: Boolean = true,
+    danger: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    minHeight: Dp = 44.dp,
+    contentDescription: String? = null,
+) {
+    val colors = BaimiaoTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val shape = RoundedCornerShape(4.dp)
+    val scale by animateFloatAsState(if (pressed && enabled) 0.98f else 1f, tween(90), label = "buttonPress")
+    val bg = when {
+        !enabled -> colors.rule
+        danger -> colors.seal
+        primary -> colors.indigo
+        else -> colors.paperRaised
+    }
+    val fg = when {
+        !enabled -> colors.inkFaint
+        primary || danger -> colors.onIndigo
+        else -> colors.ink
+    }
+    val focusColor = if (primary || danger) colors.seal else colors.indigo
+    Row(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .heightIn(min = minHeight)
+            .clip(shape)
+            .background(bg)
+            .border(
+                width = if (focused) 2.dp else if (!primary && !danger) 0.8.dp else 0.dp,
+                color = if (focused) focusColor else colors.rule,
+                shape = shape,
+            )
+            .semantics { if (contentDescription != null) this.contentDescription = contentDescription }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (leadingIcon != null) {
+            Icon(leadingIcon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(text = text, style = BaimiaoType.labelLarge, color = fg, maxLines = 2, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+fun BaimiaoIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color? = null,
+    enabled: Boolean = true,
+    size: Dp = 40.dp,
+    iconSize: Dp = 20.dp,
+) {
+    val colors = BaimiaoTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(4.dp)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .border(if (focused) 2.dp else 0.dp, if (focused) colors.indigo else Color.Transparent, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+            )
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = (tint ?: colors.ink).copy(alpha = if (enabled) 1f else 0.35f),
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+@Composable
+fun BaimiaoTextButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    color: Color? = null,
+    enabled: Boolean = true,
+) {
+    val colors = BaimiaoTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(4.dp)
+    Box(
+        modifier = modifier
+            .heightIn(min = 34.dp)
+            .clip(shape)
+            .border(if (focused) 2.dp else 0.dp, if (focused) colors.indigo else Color.Transparent, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = BaimiaoType.labelLarge,
+            color = (color ?: colors.indigo).copy(alpha = if (enabled) 1f else 0.38f),
+            maxLines = 2,
+        )
+    }
+}
+
+@Composable
+fun BaimiaoChoiceChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    multiSelect: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val colors = BaimiaoTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(3.dp)
+    val selectionModifier = if (multiSelect) {
+        Modifier.toggleable(
+            value = selected,
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            role = Role.Checkbox,
+            onValueChange = { onClick() },
+        )
+    } else {
+        Modifier.selectable(
+            selected = selected,
+            interactionSource = interaction,
+            indication = null,
+            enabled = enabled,
+            role = Role.RadioButton,
+            onClick = onClick,
+        )
+    }
+    Box(
+        modifier = modifier
+            .heightIn(min = 34.dp)
+            .clip(shape)
+            .background(if (selected) colors.indigo else colors.paperRaised)
+            .border(
+                width = if (focused) 2.dp else 0.8.dp,
+                color = when {
+                    focused -> colors.seal
+                    selected -> colors.indigo
+                    else -> colors.rule
+                },
+                shape = shape,
+            )
+            .then(selectionModifier)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .semantics { if (selected) contentDescription = "$text，已选中" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = BaimiaoType.labelMedium,
+            color = when {
+                !enabled -> colors.inkFaint
+                selected -> colors.onIndigo
+                else -> colors.inkMuted
+            },
+            maxLines = 2,
+        )
+    }
+}
+
+@Composable
+fun SectionTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    actionText: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val colors = BaimiaoTheme.colors
+    Row(
+        modifier = modifier.fillMaxWidth().heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = BaimiaoType.headlineSmall,
+                color = colors.ink,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = BaimiaoType.bodySmall, color = colors.inkMuted, maxLines = 2)
+            }
+        }
+        if (actionText != null && onAction != null) {
+            BaimiaoTextButton(text = actionText, onClick = onAction)
+        }
+    }
+}
+
+@Composable
+fun SubpageHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable () -> Unit = {},
+) {
+    val colors = BaimiaoTheme.colors
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onBack != null) {
+                BaimiaoIconButton(
+                    icon = Icons.Outlined.ArrowBack,
+                    contentDescription = "返回",
+                    onClick = onBack,
+                )
+            } else {
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text = title,
+                style = BaimiaoType.titleLarge.copy(fontFamily = BaimiaoSerif, fontWeight = FontWeight.Normal),
+                color = colors.ink,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { heading() },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            actions()
+        }
+        Hairline()
+    }
+}
+
+@Composable
+fun InlineLoading(text: String = "正在加载", modifier: Modifier = Modifier) {
+    val colors = BaimiaoTheme.colors
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(18.dp),
+            color = colors.indigo,
+            strokeWidth = 1.5.dp,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = BaimiaoType.bodySmall, color = colors.inkMuted)
+    }
+}
+
+enum class NoticeTone { INFO, ERROR }
+
+@Composable
+fun InlineNotice(
+    message: String,
+    modifier: Modifier = Modifier,
+    actionText: String? = null,
+    onAction: (() -> Unit)? = null,
+    tone: NoticeTone = NoticeTone.INFO,
+) {
+    val colors = BaimiaoTheme.colors
+    val shape = RoundedCornerShape(3.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (tone == NoticeTone.ERROR) colors.sealSoft else colors.indigoSoft)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(if (tone == NoticeTone.ERROR) colors.seal else colors.inkMuted),
+        )
+        Spacer(Modifier.width(9.dp))
+        Text(
+            text = message,
+            style = BaimiaoType.bodySmall,
+            color = if (tone == NoticeTone.ERROR) colors.seal else colors.ink,
+            modifier = Modifier.weight(1f),
+        )
+        if (actionText != null && onAction != null) {
+            BaimiaoTextButton(text = actionText, onClick = onAction, color = if (tone == NoticeTone.ERROR) colors.seal else colors.indigo)
+        }
+    }
+}
+
+@Composable
+fun FoldedLineMark(modifier: Modifier = Modifier, color: Color? = null) {
+    val colors = BaimiaoTheme.colors
+    val stroke = color ?: colors.inkFaint
+    Canvas(modifier.size(width = 76.dp, height = 52.dp)) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.08f, h * 0.60f)
+            lineTo(w * 0.32f, h * 0.28f)
+            lineTo(w * 0.50f, h * 0.52f)
+            lineTo(w * 0.70f, h * 0.22f)
+            lineTo(w * 0.92f, h * 0.48f)
+        }
+        drawPath(
+            path = path,
+            color = stroke.copy(alpha = 0.7f),
+            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+        drawLine(
+            color = colors.seal,
+            start = Offset(w * 0.08f, h * 0.82f),
+            end = Offset(w * 0.42f, h * 0.82f),
+            strokeWidth = 1.6.dp.toPx(),
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+fun EmptyState(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    actionText: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val colors = BaimiaoTheme.colors
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        FoldedLineMark()
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = BaimiaoType.headlineSmall, color = colors.ink, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(message, style = BaimiaoType.bodyMedium, color = colors.inkMuted, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 440.dp))
+        if (actionText != null && onAction != null) {
+            Spacer(Modifier.height(18.dp))
+            BaimiaoButton(text = actionText, onClick = onAction)
+        }
+    }
+}
+
+@Composable
+fun ErrorState(
+    message: String,
+    modifier: Modifier = Modifier,
+    title: String = "没能翻开这一页",
+    onRetry: (() -> Unit)? = null,
+    retryText: String = "重试",
+) {
+    val colors = BaimiaoTheme.colors
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        FoldedLineMark(color = colors.seal)
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = BaimiaoType.headlineSmall, color = colors.ink, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(message, style = BaimiaoType.bodyMedium, color = colors.inkMuted, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 440.dp))
+        if (onRetry != null) {
+            Spacer(Modifier.height(18.dp))
+            BaimiaoButton(text = retryText, onClick = onRetry, leadingIcon = Icons.Outlined.Refresh)
+        }
+    }
+}
+
+@Composable
+fun OfflineBanner(text: String = "当前离线，正在显示已保存的内容", modifier: Modifier = Modifier) {
+    val colors = BaimiaoTheme.colors
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(3.dp))
+            .background(colors.indigoSoft)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(colors.inkMuted))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = BaimiaoType.bodySmall, color = colors.ink)
+    }
+}
+
+@Composable
+fun BaimiaoSnackbarBar(message: String, modifier: Modifier = Modifier) {
+    val colors = BaimiaoTheme.colors
+    val shape = RoundedCornerShape(4.dp)
+    Row(
+        modifier = modifier
+            .widthIn(max = 560.dp)
+            .shadow(6.dp, shape)
+            .clip(shape)
+            .background(colors.paperRaised)
+            .border(0.6.dp, colors.rule, shape)
+            .padding(horizontal = 14.dp, vertical = 11.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(colors.seal))
+        Spacer(Modifier.width(10.dp))
+        Text(message, style = BaimiaoType.bodyMedium, color = colors.ink, modifier = Modifier.weight(1f, fill = false), maxLines = 3)
+    }
+}
+
+private val coverPalette = listOf(
+    Color(0xFF263A57),
+    Color(0xFF345448),
+    Color(0xFF6D3A32),
+    Color(0xFF3C4853),
+    Color(0xFF5A5140),
+    Color(0xFF414556),
+)
+
+fun coverPlaceholderColor(title: String): Color =
+    coverPalette[title.hashCode().absoluteValue % coverPalette.size]
+
+@Composable
+fun CoverPlaceholder(title: String, modifier: Modifier = Modifier) {
+    val bg = coverPlaceholderColor(title)
+    val onColor = Color(0xFFF6F2E8)
+    Box(modifier.background(bg), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            drawCircle(
+                color = onColor.copy(alpha = 0.10f),
+                radius = w * 0.34f,
+                center = Offset(w * 0.78f, h * 0.20f),
+            )
+            drawLine(
+                color = onColor.copy(alpha = 0.22f),
+                start = Offset(w * 0.14f, h * 0.72f),
+                end = Offset(w * 0.86f, h * 0.48f),
+                strokeWidth = 1.dp.toPx(),
+            )
+        }
+        Text(
+            text = title.trim().take(1).ifEmpty { "白" },
+            fontFamily = BaimiaoSerif,
+            fontWeight = FontWeight.Normal,
+            fontSize = 34.sp,
+            color = onColor.copy(alpha = 0.88f),
+        )
+    }
+}
+
+@Composable
+fun MangaCover(
+    title: String,
+    coverUrl: String?,
+    modifier: Modifier = Modifier,
+    localFile: File? = null,
+    cornerRadius: Dp = 3.dp,
+    contentDescription: String? = "《$title》封面",
+) {
+    val colors = BaimiaoTheme.colors
+    val shape = RoundedCornerShape(cornerRadius)
+    val imageLoader = LocalImageLoader.current
+    val model: Any? = localFile ?: coverUrl?.takeIf { it.isNotBlank() }
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(coverPlaceholderColor(title))
+            .border(0.5.dp, colors.ink.copy(alpha = 0.16f), shape),
+    ) {
+        CoverPlaceholder(title = title, modifier = Modifier.fillMaxSize())
+        if (model != null) {
+            AsyncImage(
+                model = model,
+                contentDescription = contentDescription,
+                imageLoader = imageLoader,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** A narrow scroll container with stable scrollbar-free styling, used by settings/privacy pages. */
+@Composable
+fun ScrollableColumn(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Column(modifier.verticalScroll(rememberScrollState())) { content() }
+}

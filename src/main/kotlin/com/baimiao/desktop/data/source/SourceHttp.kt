@@ -29,7 +29,7 @@ val sourceJson: Json = Json {
     encodeDefaults = true
 }
 
-const val DEFAULT_USER_AGENT = "Baimiao/${AppInfo.version} (Windows; +https://github.com/zsao9809/comic-app-desktop)"
+val DEFAULT_USER_AGENT = "Baimiao/${AppInfo.version} (Windows; +https://github.com/zsao9809/comic-app-desktop)"
 
 fun defaultSourceHttpClient(userAgent: String = DEFAULT_USER_AGENT): OkHttpClient =
     OkHttpClient.Builder()

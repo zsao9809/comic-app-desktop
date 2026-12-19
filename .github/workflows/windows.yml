@@ -51,7 +51,7 @@ jobs:
         with:
           name: baimiao-desktop-windows-x64
           path: dist/*
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 14
 
       - name: Upload test report

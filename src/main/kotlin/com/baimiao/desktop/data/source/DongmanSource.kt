@@ -5,6 +5,7 @@ import com.baimiao.desktop.core.model.ChapterListPage
 import com.baimiao.desktop.core.model.Comic
 import com.baimiao.desktop.core.model.ComicListPage
 import com.baimiao.desktop.core.model.ComicPage
+import com.baimiao.desktop.core.model.ComicSource
 import com.baimiao.desktop.core.model.ContentRating
 import com.baimiao.desktop.core.model.MangaSort
 import com.baimiao.desktop.core.model.Paging
