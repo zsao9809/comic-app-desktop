@@ -69,6 +69,13 @@ compose.desktop {
 
         jvmArgs += listOf("-Dfile.encoding=UTF-8")
 
+        // Keep serialization, JNA and optional TLS providers intact; jpackage still bundles a compact runtime.
+        buildTypes.release {
+            proguard {
+                isEnabled = false
+            }
+        }
+
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "Baimiao"

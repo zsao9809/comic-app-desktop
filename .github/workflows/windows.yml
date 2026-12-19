@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: windows-ci-${{ github.ref }}
@@ -54,8 +54,27 @@ jobs:
         shell: pwsh
         run: ./scripts/package-windows.ps1
 
-      - name: Upload Windows artifacts
+      - name: Publish release assets for version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $repo = "${{ github.repository }}"
+          $files = @(Get-ChildItem -Path dist -File | Sort-Object Name | ForEach-Object { $_.FullName })
+          if ($files.Count -eq 0) { throw "No release assets found in dist" }
+          gh release view $tag --repo $repo *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @files --repo $repo --clobber
+          } else {
+            gh release create $tag @files --repo $repo --verify-tag --title "白描 Windows $tag" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows artifacts (best effort)
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: baimiao-desktop-windows-x64
@@ -63,8 +82,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Upload test report
+      - name: Upload test report (best effort)
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: test-report
@@ -73,29 +93,3 @@ jobs:
             build/test-summary.md
           if-no-files-found: ignore
           retention-days: 7
-
-  release:
-    name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: verify-and-package
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Download Windows artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: baimiao-desktop-windows-x64
-          path: dist
-
-      - name: Create or update release for this tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "白描 Windows $TAG" --generate-notes
-          fi
