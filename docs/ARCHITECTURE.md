@@ -21,8 +21,8 @@
 
 ```
 src/main/kotlin/com/baimiao/desktop/
-  Main.kt                     应用入口、窗口状态、系统托盘、后台下载通知、关窗策略
-  App.kt                      RootTab 侧栏、Overlay 栈、Onboarding 门禁、全局快捷键、旧版备份导入兼容与 Snackbar
+  Main.kt                     应用入口、窗口状态/浮动边界追踪与全屏恢复、屏幕钳制与最小尺寸、系统托盘、后台下载通知、关窗策略
+  App.kt                      响应式 RootTab 侧栏（208dp/68dp 图标栏）、Overlay 栈、Onboarding 门禁、全局快捷键（F11/Ctrl+1..7/Ctrl+B/Ctrl+O）、退出全屏按钮、旧版备份导入兼容与 Snackbar
   AppContainer.kt             唯一装配点：设置/数据库/来源注册表/预览 SPI/Coil/下载/进度/Catalog/旧版备份/同步（syncService、webDavConfigStore、syncRecoveryStore、webDavClient）/防休眠
   core/
     AppInfo.kt                版本（baseVersion/displayVersion）与 edition（RELEASE/PREVIEW）
@@ -198,11 +198,13 @@ Windows 数据根目录：`%APPDATA%\Baimiao`（macOS `~/Library/Application Sup
 
 ## 8. UI 与主题
 
-- 纸墨设计令牌来自 Android `DESIGN.md`：冷纸 `#F2F1EA/#0F1110`、墨色、靛蓝 `#263A57/#AFC2D8`、朱砂 `#A8342A/#E4765D`、0.6dp 细线、3–5dp 小圆角、无阴影卡片墙。
+- 纸墨设计令牌来自 Android `DESIGN.md`：冷纸 `#F2F1EA/#0F1110`、墨色、靛蓝 `#263A57/#AFC2D8`、朱砂 `#A8342A/#E4765D`、0.6dp 细线、3–6dp 小圆角、无阴影卡片墙；桌面端最小字号 12sp，交互控件默认 32–38dp 高并带悬停底色/描边与手形光标。
+- 桌面内容布局：首页/发现/书架/搜索结果共用 `ui/screens/common/DesktopLayout.kt` 的 `GridCells.Adaptive(140.dp)`、16dp 列距、24dp 行距与 1480dp 最大内容宽度（默认 1240 窗口约 6 列、860 窄窗 4 列、宽屏 8–9 列）；首页不再使用强制三列网格或横向隐藏内容的 rail。历史/下载使用 1120dp 居中桌面列表与带文字标签的行内操作；设置/我的/关于为宽屏双栏、窄屏单栏；`ScrollableColumn`、`SettingsSubpage` 与侧栏导航带细滚动条。设置页不再内嵌重复的完整阅读控件，改为进入独立阅读设置页；同步/隐私/风险确认保留必要说明，移除重复小字提示与常驻提示横幅。
 - 品牌衬线字体 `baimiao_serif.otf` 来自 Android 项目（SIL OFL 1.1，许可证见 `licenses/OFL-BaimiaoSerif.txt`），仅 Normal 字重；界面控件用系统 Sans。
 - 应用图标与 Android 自适应启动图标对齐：同一靛蓝底、打开的书与朱砂印章；`src/main/resources/icon.png`（512×512 PNG）与 `icon.ico`（16–256 多尺寸 ICO）由 Android 的 `ic_launcher_foreground` + `launcher_background` 生成，用于窗口图标、关于页/界面品牌标识以及 Windows 安装器与快捷方式（`build.gradle.kts` 的 `iconFile` 读取 `icon.ico`）。
 - 首次启动由 `settings.onboardingComplete` 门禁进入 `OnboardingScreen`（两步：欢迎/翻页模式与方向/主题；预览版显示预览声明）；完成后或“先逛逛”跳过才进入主壳。
-- 主壳左侧固定 7 个根标签：**首页 / 发现 / 书架 / 历史 / 下载 / 我的 / 设置**；预览版显示“预览版”印记。子页使用 Overlay 栈（详情、阅读器、搜索结果、阅读设置、内容源、测速、数据同步与备份、关于、隐私与许可），`Esc`/返回逐级弹栈，侧栏根页与 Overlay 不混用状态。
+- 主壳左侧为响应式 7 个根标签：**首页 / 发现 / 书架 / 历史 / 下载 / 我的 / 设置**，扩展宽 208dp（分组标题：浏览 / 书库 / 应用），窄于 1120dp 或用户按 `Ctrl+B`/点击折叠按钮时收为 68dp 图标栏（悬停提示包含名称与 `Ctrl+1..7`，保留可访问名称与 `sidebar_tab_<TAB>` 测试标记）；预览版显示“预览版”印记。侧栏底部保留版本号、全屏按钮（`sidebar_fullscreen`）与折叠按钮（`sidebar_toggle`），移除“本地优先”等小字说明；导航区可滚动，保证小屏仍可操作。子页使用 Overlay 栈（详情、阅读器、搜索结果、阅读设置、内容源、测速、数据同步与备份、关于、隐私与许可），`Esc`/返回逐级弹栈，侧栏根页与 Overlay 不混用状态。
+- 窗口（`Main.kt` + `core/reader/WindowGeometry.kt`）：`Window(resizable = true)`；屏幕矩形取扣除任务栏/停靠栏后的工作区，`effectiveMinimumWindowSize` 取 860×560 与所有屏幕最小边长的较小值，保证高 DPI/小屏仍可缩放；浮动窗口边界由 `FloatingBoundsHolder`/`WindowPlacementTracker` 独立记录（通过 `snapshotFlow` 监听尺寸/位置，避免拖动缩放触发整棵界面重组），最大化或全屏时不会写入保存值；启动时 `resolveRestoredWindowGeometry` 按重叠面积/最近屏幕把保存位置钳制到可见工作区（含负坐标多屏、任务栏偏移与显示器移除回退）。全屏退出若先前为最大化，先切到 Floating 待状态稳定后再恢复 Maximized（规避 Compose 1.8.2 `Fullscreen -> Maximized` 直接切换失败）；`F11` 在所有根页面与浮层生效，`Esc` 在根页面且无弹窗时退出全屏，根页面全屏用侧栏“退出全屏”按钮，非阅读器浮层全屏时右下角显示 `window_exit_fullscreen` 退出胶囊（不遮挡顶部操作栏），旧版备份导入遮罩消费指针点击。
 - 明暗主题跟随设置/系统；启动时同步读取设置避免闪白。
 - 可访问性与交互：所有按钮/图标有中文可访问名称、2dp 焦点边框；弹层（搜索历史、筛选、确认、目录、设置）有固定头/底部操作区与 `Esc` 层级关闭；`BaimiaoConfirmDialog` 带 `baimiao_confirm_dialog` 测试标记；侧栏项带 `sidebar_tab_<TAB>` 测试标记，便于 Compose UI 测试。
 - 确认弹层：清除缓存/搜索/阅读数据、覆盖导入、（同步页）上传云端、清空本地同步数据、恢复旧版备份、切换成人源、删除下载等破坏性操作都有二次确认；成人源确认记录保存到 `confirmedAdultSourceIds`。

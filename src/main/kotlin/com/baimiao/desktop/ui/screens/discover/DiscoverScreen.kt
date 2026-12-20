@@ -13,13 +13,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -79,11 +78,11 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -106,8 +105,14 @@ import com.baimiao.desktop.ui.components.Hairline
 import com.baimiao.desktop.ui.components.InlineLoading
 import com.baimiao.desktop.ui.components.InlineNotice
 import com.baimiao.desktop.ui.components.LocalImageLoader
-import com.baimiao.desktop.ui.components.MangaCover
 import com.baimiao.desktop.ui.components.NoticeTone
+import com.baimiao.desktop.ui.screens.common.DesktopComicCard
+import com.baimiao.desktop.ui.screens.common.DesktopContentMaxWidth
+import com.baimiao.desktop.ui.screens.common.DesktopGridColumns
+import com.baimiao.desktop.ui.screens.common.DesktopGridGap
+import com.baimiao.desktop.ui.screens.common.DesktopGridRowGap
+import com.baimiao.desktop.ui.screens.common.DesktopSkeletonCard
+import com.baimiao.desktop.ui.screens.common.desktopPagePadding
 import com.baimiao.desktop.ui.theme.BaimiaoTheme
 import com.baimiao.desktop.ui.theme.BaimiaoType
 import java.util.Locale
@@ -173,305 +178,279 @@ fun DiscoverScreen(
     }
 
     CompositionLocalProvider(LocalImageLoader provides container.imageLoader) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.paper)
-            .onGloballyPositioned { coords ->
-                val origin = coords.positionInRoot()
-                if (origin != rootOrigin) rootOrigin = origin
-                if (coords.size != rootSize) rootSize = coords.size
-            },
-    ) {
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .widthIn(max = 1180.dp)
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .padding(horizontal = 28.dp),
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(colors.paper)
+                .testTag("discover_screen")
+                .onGloballyPositioned { coords ->
+                    val origin = coords.positionInRoot()
+                    if (origin != rootOrigin) rootOrigin = origin
+                    if (coords.size != rootSize) rootSize = coords.size
+                },
         ) {
-            Spacer(Modifier.height(20.dp))
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val pagePadding = desktopPagePadding(maxWidth)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .widthIn(max = DesktopContentMaxWidth)
+                        .fillMaxWidth()
+                        .fillMaxHeight()
+                        .padding(horizontal = pagePadding),
+                ) {
+                    Spacer(Modifier.height(16.dp))
 
-            // 页头：衬线大标题 + 当前来源说明 + 刷新（刷新中禁用并显示细进度）
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 页头：标题 + 刷新（刷新中禁用并显示细进度）
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier
                                 .width(4.dp)
-                                .height(26.dp)
+                                .height(22.dp)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(colors.seal),
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text = DiscoverStrings.TITLE,
-                            style = BaimiaoType.displaySmall,
+                            style = BaimiaoType.headlineMedium,
                             color = colors.ink,
-                            modifier = Modifier.semantics { heading() },
+                            modifier = Modifier.weight(1f).semantics { heading() },
                         )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = DiscoverStrings.subtitle(source.name, source.description),
-                        style = BaimiaoType.bodyMedium,
-                        color = colors.inkMuted,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.width(16.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (controller.refreshing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = colors.indigo,
-                            strokeWidth = 1.5.dp,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    BaimiaoButton(
-                        text = if (controller.refreshing) DiscoverStrings.REFRESHING else DiscoverStrings.REFRESH,
-                        onClick = {
-                            if (controller.initialError != null) controller.retryInitial() else controller.refresh()
-                        },
-                        leadingIcon = Icons.Outlined.Refresh,
-                        primary = false,
-                        enabled = !controller.refreshing && !controller.initialLoading,
-                        minHeight = 42.dp,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // 来源切换：写入默认来源，取消旧请求并重置搜索/筛选/浏览分区；成人预览源需先完成年龄确认
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                Text(DiscoverStrings.SOURCE_LABEL, style = BaimiaoType.labelMedium, color = colors.inkMuted, modifier = Modifier.padding(top = 9.dp))
-                Spacer(Modifier.width(10.dp))
-                FlowRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    controller.sources.forEach { item ->
-                        val confirmed = item.id in container.settingsStore.current.confirmedAdultSourceIds
-                        val suffix = when {
-                            item.isAdultContent && !confirmed -> " · 成人"
-                            item.isPreviewOnly -> " · 预览"
-                            else -> ""
-                        }
-                        BaimiaoChoiceChip(
-                            text = item.name + suffix,
-                            selected = item.id == controller.sourceId,
-                            onClick = {
-                                if (item.id == controller.sourceId) return@BaimiaoChoiceChip
-                                if (item.isAdultContent && !confirmed) {
-                                    pendingAdultSourceId = item.id
-                                } else {
-                                    controller.switchSource(item.id)
-                                }
-                            },
-                            multiSelect = false,
-                        )
-                    }
-                }
-                if (mode == DiscoverMode.BROWSE && !controller.initialLoading && controller.items.isNotEmpty()) {
-                    val total = controller.total
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = if (total != null) DiscoverStrings.totalCount(total) else DiscoverStrings.loadedCount(controller.items.size),
-                        style = BaimiaoType.labelSmall,
-                        color = colors.inkFaint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 9.dp),
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // 搜索行：自绘搜索框 + 筛选按钮（带已选数量）
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onGloballyPositioned { coords ->
-                        val rect = coords.boundsInRoot()
-                        if (rect != searchRowRect) searchRowRect = rect
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .onGloballyPositioned { coords ->
-                            val rect = coords.boundsInRoot()
-                            if (rect != searchFieldRect) searchFieldRect = rect
-                        },
-                ) {
-                    DiscoverSearchField(
-                        value = controller.queryInput,
-                        placeholder = caps.searchHint,
-                        focused = searchFocused,
-                        onValueChange = { controller.updateQueryInput(it) },
-                        onSubmit = {
-                            historySuppressed = true
-                            focusManager.clearFocus()
-                            controller.submitKeyword()
-                        },
-                        onClear = { controller.updateQueryInput("") },
-                        onEscape = {
-                            historySuppressed = true
-                            focusManager.clearFocus()
-                        },
-                        onFocusChanged = { isFocused ->
-                            searchFocused = isFocused
-                            if (isFocused) historySuppressed = false
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                FilterButton(count = filterCount, onClick = openFilterSheet)
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            // 刷新失败提示：保留旧结果，在顶部/列表上方提供重试
-            if (controller.refreshError != null) {
-                InlineNotice(
-                    message = controller.refreshError ?: "",
-                    actionText = DiscoverStrings.RETRY,
-                    onAction = { controller.refresh() },
-                    tone = NoticeTone.ERROR,
-                    modifier = Modifier.padding(bottom = 10.dp),
-                )
-            }
-
-            // 模式条：浏览态显示热门/最新；结果态显示关键词/总数/筛选摘要与清除动作
-            if (mode == DiscoverMode.BROWSE) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BaimiaoChoiceChip(
-                        text = ExploreSection.POPULAR.label,
-                        selected = controller.section == ExploreSection.POPULAR,
-                        onClick = { controller.selectSection(ExploreSection.POPULAR) },
-                        multiSelect = false,
-                    )
-                    if (caps.supportsLatest) {
-                        Spacer(Modifier.width(8.dp))
-                        BaimiaoChoiceChip(
-                            text = ExploreSection.LATEST.label,
-                            selected = controller.section == ExploreSection.LATEST,
-                            onClick = { controller.selectSection(ExploreSection.LATEST) },
-                            multiSelect = false,
-                        )
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = if (controller.section == ExploreSection.POPULAR) {
-                            DiscoverStrings.BROWSE_POPULAR_HINT
-                        } else {
-                            DiscoverStrings.BROWSE_LATEST_HINT
-                        },
-                        style = BaimiaoType.labelSmall,
-                        color = colors.inkFaint,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            } else {
-                ResultsSummaryBar(
-                    query = controller.appliedQuery,
-                    total = if (controller.initialLoading) null else controller.total,
-                    summary = filterSummary(caps, controller.appliedFilters),
-                    canClearKeyword = controller.appliedQuery.isNotEmpty(),
-                    canClearFilters = hasFacetFilters(caps, controller.appliedFilters),
-                    onClearKeyword = { controller.clearKeyword() },
-                    onClearFilters = { controller.clearAllFilters() },
-                    modifier = Modifier.padding(bottom = 10.dp),
-                )
-            }
-
-            // 列表区域：加载骨架 / 首屏错误 / 空态 / 结果网格
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    controller.initialLoading -> SkeletonGrid(Modifier.fillMaxSize())
-                    controller.initialError != null -> {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            ErrorState(
-                                message = controller.initialError ?: "",
-                                title = DiscoverStrings.ERROR_TITLE,
-                                onRetry = { controller.retryInitial() },
-                                modifier = Modifier.padding(top = 24.dp),
+                        if (controller.refreshing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = colors.indigo,
+                                strokeWidth = 1.5.dp,
                             )
+                            Spacer(Modifier.width(8.dp))
                         }
-                    }
-                    controller.items.isEmpty() -> {
-                        DiscoverEmptyContent(
-                            inResults = mode == DiscoverMode.RESULTS,
-                            query = controller.appliedQuery,
-                            hasKeyword = controller.appliedQuery.isNotEmpty(),
-                            hasFilters = hasFacetFilters(caps, controller.appliedFilters),
-                            onClearFilters = { controller.clearAllFilters() },
-                            onClearKeyword = { controller.clearKeyword() },
-                            onReload = { controller.retryInitial() },
+                        BaimiaoButton(
+                            text = if (controller.refreshing) DiscoverStrings.REFRESHING else DiscoverStrings.REFRESH,
+                            onClick = {
+                                if (controller.initialError != null) controller.retryInitial() else controller.refresh()
+                            },
+                            leadingIcon = Icons.Outlined.Refresh,
+                            primary = false,
+                            enabled = !controller.refreshing && !controller.initialLoading,
+                            minHeight = 38.dp,
                         )
                     }
-                    else -> {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 150.dp),
-                            state = gridState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(20.dp),
+
+                    Spacer(Modifier.height(10.dp))
+
+                    // 来源切换：写入默认来源，取消旧请求并重置搜索/筛选/浏览分区；成人预览源需先完成年龄确认
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        Text(
+                            text = DiscoverStrings.SOURCE_LABEL,
+                            style = BaimiaoType.labelMedium,
+                            color = colors.inkMuted,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        FlowRow(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            items(
-                                items = controller.items,
-                                key = { comic -> "${comic.sourceId}:${comic.id}" },
-                            ) { comic ->
-                                ComicCard(
-                                    comic = comic,
-                                    sourceName = source.name,
-                                    onClick = { onOpenComic(comic) },
+                            controller.sources.forEach { item ->
+                                val confirmed = item.id in container.settingsStore.current.confirmedAdultSourceIds
+                                val suffix = when {
+                                    item.isAdultContent && !confirmed -> " · 成人"
+                                    item.isPreviewOnly -> " · 预览"
+                                    else -> ""
+                                }
+                                BaimiaoChoiceChip(
+                                    text = item.name + suffix,
+                                    selected = item.id == controller.sourceId,
+                                    onClick = {
+                                        if (item.id == controller.sourceId) return@BaimiaoChoiceChip
+                                        if (item.isAdultContent && !confirmed) {
+                                            pendingAdultSourceId = item.id
+                                        } else {
+                                            controller.switchSource(item.id)
+                                        }
+                                    },
+                                    multiSelect = false,
+                                    modifier = Modifier.testTag("discover_source_${item.id}"),
                                 )
                             }
-                            if (controller.hasMore || controller.loadingMore || controller.loadMoreError != null) {
-                                item(
-                                    key = "load-more-footer",
-                                    span = { GridItemSpan(maxLineSpan) },
-                                ) {
-                                    LoadMoreFooter(
-                                        loading = controller.loadingMore,
-                                        error = controller.loadMoreError,
-                                        canLoadMore = controller.hasMore && !controller.refreshing,
-                                        onLoadMore = { controller.loadMore() },
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    // 搜索行：自绘搜索框 + 筛选按钮（带已选数量）；搜索历史浮层以这一行的位置为锚点
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coords ->
+                                val rect = coords.boundsInRoot()
+                                if (rect != searchRowRect) searchRowRect = rect
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .onGloballyPositioned { coords ->
+                                    val rect = coords.boundsInRoot()
+                                    if (rect != searchFieldRect) searchFieldRect = rect
+                                },
+                        ) {
+                            DiscoverSearchField(
+                                value = controller.queryInput,
+                                placeholder = caps.searchHint,
+                                focused = searchFocused,
+                                onValueChange = { controller.updateQueryInput(it) },
+                                onSubmit = {
+                                    historySuppressed = true
+                                    focusManager.clearFocus()
+                                    controller.submitKeyword()
+                                },
+                                onClear = { controller.updateQueryInput("") },
+                                onEscape = {
+                                    historySuppressed = true
+                                    focusManager.clearFocus()
+                                },
+                                onFocusChanged = { isFocused ->
+                                    searchFocused = isFocused
+                                    if (isFocused) historySuppressed = false
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        FilterButton(count = filterCount, onClick = openFilterSheet)
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    // 刷新失败提示：保留旧结果，在顶部/列表上方提供重试
+                    if (controller.refreshError != null) {
+                        InlineNotice(
+                            message = controller.refreshError ?: "",
+                            actionText = DiscoverStrings.RETRY,
+                            onAction = { controller.refresh() },
+                            tone = NoticeTone.ERROR,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+
+                    // 模式条：浏览态显示热门/最新与结果数量；结果态显示关键词/总数/筛选摘要与清除动作
+                    if (mode == DiscoverMode.BROWSE) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            BaimiaoChoiceChip(
+                                text = ExploreSection.POPULAR.label,
+                                selected = controller.section == ExploreSection.POPULAR,
+                                onClick = { controller.selectSection(ExploreSection.POPULAR) },
+                                multiSelect = false,
+                            )
+                            if (caps.supportsLatest) {
+                                Spacer(Modifier.width(8.dp))
+                                BaimiaoChoiceChip(
+                                    text = ExploreSection.LATEST.label,
+                                    selected = controller.section == ExploreSection.LATEST,
+                                    onClick = { controller.selectSection(ExploreSection.LATEST) },
+                                    multiSelect = false,
+                                )
+                            }
+                            if (!controller.initialLoading && controller.items.isNotEmpty()) {
+                                val total = controller.total
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    text = if (total != null) DiscoverStrings.totalCount(total) else DiscoverStrings.loadedCount(controller.items.size),
+                                    style = BaimiaoType.labelMedium,
+                                    color = colors.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = 10.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        ResultsSummaryBar(
+                            query = controller.appliedQuery,
+                            total = if (controller.initialLoading) null else controller.total,
+                            summary = filterSummary(caps, controller.appliedFilters),
+                            canClearKeyword = controller.appliedQuery.isNotEmpty(),
+                            canClearFilters = hasFacetFilters(caps, controller.appliedFilters),
+                            onClearKeyword = { controller.clearKeyword() },
+                            onClearFilters = { controller.clearAllFilters() },
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+
+                    // 列表区域：加载骨架 / 首屏错误 / 空态 / 结果网格
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        when {
+                            controller.initialLoading -> SkeletonGrid(Modifier.fillMaxSize())
+                            controller.initialError != null -> {
+                                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                    ErrorState(
+                                        message = controller.initialError ?: "",
+                                        title = DiscoverStrings.ERROR_TITLE,
+                                        onRetry = { controller.retryInitial() },
+                                        modifier = Modifier.padding(top = 24.dp),
                                     )
                                 }
-                            } else if (controller.items.isNotEmpty()) {
-                                item(
-                                    key = "load-more-end",
-                                    span = { GridItemSpan(maxLineSpan) },
+                            }
+                            controller.items.isEmpty() -> {
+                                DiscoverEmptyContent(
+                                    inResults = mode == DiscoverMode.RESULTS,
+                                    query = controller.appliedQuery,
+                                    hasKeyword = controller.appliedQuery.isNotEmpty(),
+                                    hasFilters = hasFacetFilters(caps, controller.appliedFilters),
+                                    onClearFilters = { controller.clearAllFilters() },
+                                    onClearKeyword = { controller.clearKeyword() },
+                                    onReload = { controller.retryInitial() },
+                                )
+                            }
+                            else -> {
+                                LazyVerticalGrid(
+                                    columns = DesktopGridColumns,
+                                    state = gridState,
+                                    modifier = Modifier.fillMaxSize().testTag("discover_grid"),
+                                    contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(DesktopGridGap),
+                                    verticalArrangement = Arrangement.spacedBy(DesktopGridRowGap),
                                 ) {
-                                    Text(
-                                        text = DiscoverStrings.LOAD_END,
-                                        style = BaimiaoType.labelSmall,
-                                        color = colors.inkFaint,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                    )
+                                    items(
+                                        items = controller.items,
+                                        key = { comic -> "${comic.sourceId}:${comic.id}" },
+                                    ) { comic ->
+                                        val creator = comic.author?.trim()?.takeIf { it.isNotEmpty() } ?: source.name
+                                        DesktopComicCard(
+                                            title = comic.title,
+                                            coverUrl = comic.coverUrl,
+                                            meta = comicCardMeta(comic, source.name),
+                                            onClick = { onOpenComic(comic) },
+                                            onClickLabel = DiscoverStrings.OPEN_DETAIL,
+                                            description = DiscoverStrings.cardDescription(comic.title, creator),
+                                        )
+                                    }
+                                    if (controller.hasMore || controller.loadingMore || controller.loadMoreError != null) {
+                                        item(
+                                            key = "load-more-footer",
+                                            span = { GridItemSpan(maxLineSpan) },
+                                        ) {
+                                            LoadMoreFooter(
+                                                loading = controller.loadingMore,
+                                                error = controller.loadMoreError,
+                                                canLoadMore = controller.hasMore && !controller.refreshing,
+                                                onLoadMore = { controller.loadMore() },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
 
         // ---------------- 搜索历史浮层（透明遮罩只挖出搜索行，面板贴在搜索框正下方） ----------------
         if (historyVisible) {
@@ -599,18 +578,18 @@ private fun DiscoverSearchField(
     val borderWidth = if (focused) 1.6.dp else 0.8.dp
     Row(
         modifier = modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = 42.dp)
             .clip(shape)
             .background(colors.paperRaised)
             .border(borderWidth, borderColor, shape)
-            .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = Icons.Outlined.Search,
             contentDescription = null,
             tint = if (focused) colors.indigo else colors.inkMuted,
-            modifier = Modifier.size(19.dp),
+            modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(9.dp))
         BasicTextField(
@@ -641,7 +620,7 @@ private fun DiscoverSearchField(
             cursorBrush = SolidColor(colors.seal),
             decorationBox = { innerTextField ->
                 Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (value.isEmpty()) {
@@ -662,8 +641,8 @@ private fun DiscoverSearchField(
                 icon = Icons.Outlined.Close,
                 contentDescription = DiscoverStrings.CLEAR_KEYWORD,
                 onClick = onClear,
-                size = 34.dp,
-                iconSize = 17.dp,
+                size = 32.dp,
+                iconSize = 16.dp,
                 tint = colors.inkMuted,
             )
         } else {
@@ -672,7 +651,7 @@ private fun DiscoverSearchField(
         BaimiaoButton(
             text = DiscoverStrings.SEARCH_ACTION,
             onClick = onSubmit,
-            minHeight = 36.dp,
+            minHeight = 34.dp,
             modifier = Modifier.padding(start = 2.dp),
         )
     }
@@ -691,7 +670,7 @@ private fun FilterButton(
     val active = count > 0
     Row(
         modifier = modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = 42.dp)
             .clip(shape)
             .background(if (active) colors.indigoSoft else colors.paperRaised)
             .border(
@@ -739,7 +718,7 @@ private fun FilterButton(
             ) {
                 Text(
                     text = count.toString(),
-                    style = BaimiaoType.labelSmall,
+                    style = BaimiaoType.labelMedium,
                     color = colors.onIndigo,
                     maxLines = 1,
                 )
@@ -766,7 +745,7 @@ private fun ResultsSummaryBar(
                 text = if (query.isNotBlank()) DiscoverStrings.resultTitle(query) else DiscoverStrings.FILTER_RESULTS,
                 style = BaimiaoType.headlineSmall,
                 color = colors.ink,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
@@ -779,7 +758,7 @@ private fun ResultsSummaryBar(
                     text = subtitle,
                     style = BaimiaoType.bodySmall,
                     color = colors.inkMuted,
-                    maxLines = 3,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
                 )
@@ -794,69 +773,15 @@ private fun ResultsSummaryBar(
     }
 }
 
-@Composable
-private fun ComicCard(
-    comic: Comic,
-    sourceName: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = BaimiaoTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(4.dp)
-    val creator = comic.author?.trim()?.takeIf { it.isNotEmpty() } ?: sourceName
-    val meta = remember(comic.author, comic.status, comic.latestChapter, sourceName) {
-        buildList {
-            comic.author?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
-            if (comic.status != PublicationStatus.UNKNOWN) add(comic.status.label)
-            comic.latestChapter?.trim()?.takeIf { it.isNotEmpty() }?.let { add(DiscoverStrings.updatedTo(it)) }
-        }.ifEmpty { listOf(sourceName) }.joinToString(" · ")
+private fun comicCardMeta(comic: Comic, sourceName: String): String = buildList {
+    comic.author?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+    val latest = comic.latestChapter?.trim().orEmpty()
+    if (latest.isNotEmpty()) {
+        add(DiscoverStrings.updatedTo(latest))
+    } else if (comic.status != PublicationStatus.UNKNOWN) {
+        add(comic.status.label)
     }
-    val description = DiscoverStrings.cardDescription(comic.title, creator)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .border(
-                width = 2.dp,
-                color = if (focused) colors.indigo else Color.Transparent,
-                shape = shape,
-            )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = DiscoverStrings.OPEN_DETAIL,
-                onClick = onClick,
-            )
-            .semantics(mergeDescendants = true) { contentDescription = description }
-            .padding(3.dp),
-    ) {
-        MangaCover(
-            title = comic.title,
-            coverUrl = comic.coverUrl,
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
-            cornerRadius = 3.dp,
-            contentDescription = null,
-        )
-        Text(
-            text = comic.title,
-            style = BaimiaoType.titleSmall,
-            color = colors.ink,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp).heightIn(min = 40.dp),
-        )
-        Text(
-            text = meta,
-            style = BaimiaoType.labelSmall,
-            color = colors.inkFaint,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-    }
-}
+}.ifEmpty { listOf(sourceName) }.joinToString(" · ")
 
 @Composable
 private fun LoadMoreFooter(
@@ -886,9 +811,9 @@ private fun LoadMoreFooter(
                 text = DiscoverStrings.LOAD_MORE,
                 onClick = onLoadMore,
                 primary = false,
-                minHeight = 42.dp,
+                minHeight = 40.dp,
             )
-            else -> Box(Modifier.height(12.dp).fillMaxWidth())
+            else -> Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -951,7 +876,6 @@ private fun DiscoverEmptyContent(
 
 @Composable
 private fun SkeletonGrid(modifier: Modifier = Modifier) {
-    val colors = BaimiaoTheme.colors
     val transition = rememberInfiniteTransition(label = "discoverSkeleton")
     val pulse by transition.animateFloat(
         initialValue = 0.45f,
@@ -963,43 +887,15 @@ private fun SkeletonGrid(modifier: Modifier = Modifier) {
         label = "discoverSkeletonAlpha",
     )
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 150.dp),
+        columns = DesktopGridColumns,
         modifier = modifier.semantics { contentDescription = DiscoverStrings.SKELETON_LOADING },
-        contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp),
+        horizontalArrangement = Arrangement.spacedBy(DesktopGridGap),
+        verticalArrangement = Arrangement.spacedBy(DesktopGridRowGap),
         userScrollEnabled = false,
     ) {
-        items(count = 12, key = { index -> "skeleton-$index" }) {
-            Column(
-                modifier = Modifier
-                    .padding(3.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.paperRaised.copy(alpha = pulse))
-                        .border(0.6.dp, colors.rule.copy(alpha = 0.8f), RoundedCornerShape(4.dp)),
-                )
-                Spacer(Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.82f)
-                        .height(13.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(colors.rule.copy(alpha = pulse)),
-                )
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.55f)
-                        .height(11.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(colors.rule.copy(alpha = pulse * 0.8f)),
-                )
-            }
+        items(count = 30, key = { index -> "skeleton-$index" }) {
+            DesktopSkeletonCard(pulse = pulse)
         }
     }
 }
@@ -1189,10 +1085,7 @@ private object DiscoverStrings {
     const val OPEN_DETAIL = "查看作品详情"
     const val LOAD_MORE = "加载更多"
     const val LOADING_MORE = "正在加载更多…"
-    const val LOAD_END = "已经到底了"
     const val SKELETON_LOADING = "正在加载作品列表"
-    const val BROWSE_POPULAR_HINT = "按人气浏览"
-    const val BROWSE_LATEST_HINT = "按最近更新浏览"
     const val ERROR_TITLE = "内容没能加载"
     const val EMPTY_BROWSE_TITLE = "暂时没有可展示的作品"
     const val EMPTY_BROWSE_MESSAGE = "当前内容源暂时没有返回作品，可以稍后重新加载或切换内容源。"
@@ -1202,7 +1095,6 @@ private object DiscoverStrings {
     const val EMPTY_FILTERS_MESSAGE = "当前筛选条件下没有作品，可以清除筛选后再试。"
     const val EMPTY_RESULTS_FILTERED_TITLE = "没有找到匹配的作品"
 
-    fun subtitle(sourceName: String, description: String) = "当前来源：$sourceName · $description"
     fun totalCount(total: Int) = "共 ${formatCount(total)} 部作品"
     fun resultCount(total: Int) = "共 ${formatCount(total)} 部相关作品"
     fun loadedCount(count: Int) = "已加载 $count 部"

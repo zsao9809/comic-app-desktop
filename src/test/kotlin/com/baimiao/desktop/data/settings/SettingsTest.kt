@@ -3,6 +3,7 @@ package com.baimiao.desktop.data.settings
 import com.baimiao.desktop.core.AppInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -101,6 +102,42 @@ class SettingsTest {
         Files.writeString(file, "{corrupt")
         val fallback = SettingsStore(file).current
         assertEquals(AppSettings().normalized(), fallback)
+    }
+
+    @Test
+    fun `window settings keep defaults and normalize to lowered minimum`() {
+        val defaults = WindowSettings()
+        assertEquals(1240, defaults.widthDp)
+        assertEquals(840, defaults.heightDp)
+        assertNull(defaults.x)
+        assertNull(defaults.y)
+        assertFalse(defaults.maximized)
+        assertEquals(860, AppSettings.MIN_WINDOW_WIDTH)
+        assertEquals(560, AppSettings.MIN_WINDOW_HEIGHT)
+
+        val tiny = AppSettings(
+            window = WindowSettings(widthDp = 100, heightDp = 100, x = 30, y = 40, maximized = true),
+        ).normalized().window
+        assertEquals(860, tiny.widthDp)
+        assertEquals(560, tiny.heightDp)
+        assertEquals(30, tiny.x)
+        assertEquals(40, tiny.y)
+        assertTrue(tiny.maximized)
+
+        val large = AppSettings(window = WindowSettings(widthDp = 9000, heightDp = 5000)).normalized().window
+        assertEquals(6000, large.widthDp)
+        assertEquals(4000, large.heightDp)
+    }
+
+    @Test
+    fun `window settings persist floating bounds and maximized flag`() {
+        val file = tempFolder.newFolder("window-settings").toPath().resolve("settings.json")
+        val store = SettingsStore(file)
+        store.update {
+            it.copy(window = WindowSettings(widthDp = 1100, heightDp = 720, x = -1500, y = 120, maximized = true))
+        }
+        val reloaded = SettingsStore(file).current.window
+        assertEquals(WindowSettings(widthDp = 1100, heightDp = 720, x = -1500, y = 120, maximized = true), reloaded)
     }
 
     @Test

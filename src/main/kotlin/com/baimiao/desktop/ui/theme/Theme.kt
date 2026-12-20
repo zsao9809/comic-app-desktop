@@ -46,7 +46,19 @@ data class BaimiaoColors(
     val scrim: Color,
     val success: Color,
     val isDark: Boolean,
-)
+) {
+    /** Soft warm-paper surface for hovered desktop controls. */
+    val hoverSurface: Color
+        get() = if (isDark) Color(0xFF222621) else Color(0xFFE9E7DE)
+
+    /** Slightly deeper surface while a control is pressed. */
+    val pressedSurface: Color
+        get() = if (isDark) Color(0xFF2B302B) else Color(0xFFDFDDD2)
+
+    /** Border tint that separates hovered neutral controls from the page. */
+    val hoverBorder: Color
+        get() = inkMuted.copy(alpha = if (isDark) 0.55f else 0.45f)
+}
 
 val BaimiaoLightColors = BaimiaoColors(
     paper = Color(0xFFF2F1EA),
@@ -154,10 +166,10 @@ object BaimiaoType {
     val titleSmall = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp)
     val bodyLarge = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 24.sp)
     val bodyMedium = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 22.sp)
-    val bodySmall = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 19.sp)
-    val labelLarge = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp)
-    val labelMedium = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 17.sp)
-    val labelSmall = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 0.2.sp)
+    val bodySmall = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 20.sp)
+    val labelLarge = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp)
+    val labelMedium = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp)
+    val labelSmall = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 17.sp, letterSpacing = 0.2.sp)
 }
 
 private val BaimiaoShapes = Shapes(

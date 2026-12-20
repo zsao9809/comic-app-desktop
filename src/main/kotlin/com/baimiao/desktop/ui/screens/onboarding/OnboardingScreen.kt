@@ -94,17 +94,14 @@ private object OnboardingStrings {
     const val ART_CAPTION = "读书，也读画。"
     const val BACK = "返回上一步"
     const val SETUP_TITLE = "把阅读调成你的样子。"
-    const val SETUP_SUBTITLE = "之后可以在「我的 → 设置」里随时修改。"
+    const val SETUP_SUBTITLE = "之后可以在「设置」里随时修改。"
     const val READER_SECTION = "翻页方式"
     const val MODE_VERTICAL = "纵向滚动"
-    const val MODE_VERTICAL_HINT = "一口气读下去"
     const val MODE_PAGED = "左右翻页"
-    const val MODE_PAGED_HINT = "一页一页翻"
     const val DIRECTION_LABEL = "翻页方向"
     const val DIRECTION_LTR = "从左到右"
     const val DIRECTION_RTL = "从右到左（日漫常见）"
     const val THEME_SECTION = "界面主题"
-    const val THEME_NOTE = "跟随系统会随设备的浅色 / 深色设置自动切换。"
     const val NOTICE_TITLE = "内容声明"
     const val OFFICIAL_NOTICE =
         "默认内容源为咚漫官网公开的免费章节，可选 MangaDex 公共 API。白描不托管漫画，也不内置非官方聚合站点。\n" +
@@ -121,8 +118,6 @@ private object OnboardingStrings {
     fun versionLabel() = "版本 ${AppInfo.version}"
     fun stepCounter(step: Int, total: Int) = "第 $step 步，共 $total 步"
     fun selectedDescription(title: String, selected: Boolean) = if (selected) "$title，已选中" else title
-    fun modeDescription(title: String, hint: String, selected: Boolean) =
-        if (selected) "$title，$hint，已选中" else "$title，$hint"
 }
 
 /**
@@ -324,7 +319,7 @@ private fun WelcomeFooter(modifier: Modifier = Modifier) {
         Spacer(Modifier.weight(1f))
         Text(
             text = OnboardingStrings.MOTTO,
-            style = BaimiaoType.labelSmall,
+            style = BaimiaoType.labelMedium,
             color = colors.inkMuted,
             maxLines = 2,
         )
@@ -543,10 +538,10 @@ private fun SetupStep(
         ) {
             Column(
                 modifier = Modifier
-                    .widthIn(max = 820.dp)
+                    .widthIn(max = 860.dp)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(top = 14.dp, bottom = 22.dp),
+                    .padding(top = 10.dp, bottom = 24.dp),
             ) {
                 Text(
                     text = OnboardingStrings.SETUP_TITLE,
@@ -554,7 +549,7 @@ private fun SetupStep(
                     color = colors.ink,
                     modifier = Modifier.semantics { heading() },
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = OnboardingStrings.SETUP_SUBTITLE,
                     style = BaimiaoType.bodyMedium,
@@ -565,7 +560,6 @@ private fun SetupStep(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         ReaderModeCard(
                             title = OnboardingStrings.MODE_VERTICAL,
-                            hint = OnboardingStrings.MODE_VERTICAL_HINT,
                             paged = false,
                             selected = readerMode == ReaderMode.VERTICAL,
                             onClick = { onReaderModeSelected(ReaderMode.VERTICAL) },
@@ -573,7 +567,6 @@ private fun SetupStep(
                         )
                         ReaderModeCard(
                             title = OnboardingStrings.MODE_PAGED,
-                            hint = OnboardingStrings.MODE_PAGED_HINT,
                             paged = true,
                             selected = readerMode == ReaderMode.PAGED,
                             onClick = { onReaderModeSelected(ReaderMode.PAGED) },
@@ -617,38 +610,30 @@ private fun SetupStep(
                             )
                         }
                     }
-                    Spacer(Modifier.height(9.dp))
-                    Text(
-                        text = OnboardingStrings.THEME_NOTE,
-                        style = BaimiaoType.bodySmall,
-                        color = colors.inkMuted,
-                    )
                 }
 
-                ContentDeclaration(modifier = Modifier.padding(top = 26.dp))
-
-                Spacer(Modifier.height(26.dp))
-                BaimiaoButton(
-                    text = OnboardingStrings.FINISH,
-                    onClick = onFinish,
-                    enabled = !finishing,
-                    minHeight = 48.dp,
-                    modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth(),
-                )
+                ContentDeclaration(modifier = Modifier.padding(top = 24.dp))
             }
         }
 
         Hairline()
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StepRail(active = 1)
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(14.dp))
             Text(
                 text = OnboardingStrings.stepCounter(step = 2, total = 2),
-                style = BaimiaoType.labelSmall,
+                style = BaimiaoType.labelMedium,
                 color = colors.inkMuted,
+            )
+            Spacer(Modifier.weight(1f))
+            BaimiaoButton(
+                text = OnboardingStrings.FINISH,
+                onClick = onFinish,
+                enabled = !finishing,
+                minHeight = 42.dp,
             )
         }
     }
@@ -692,7 +677,6 @@ private fun RadioMark(selected: Boolean, modifier: Modifier = Modifier) {
 @Composable
 private fun ReaderModeCard(
     title: String,
-    hint: String,
     paged: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
@@ -704,7 +688,7 @@ private fun ReaderModeCard(
     val shape = RoundedCornerShape(4.dp)
     Row(
         modifier = modifier
-            .heightIn(min = 76.dp)
+            .heightIn(min = 64.dp)
             .clip(shape)
             .background(if (selected) colors.indigoSoft else colors.paperRaised)
             .border(
@@ -728,30 +712,21 @@ private fun ReaderModeCard(
                 onClick = onClick,
             )
             .semantics(mergeDescendants = true) {
-                contentDescription = OnboardingStrings.modeDescription(title, hint, selected)
+                contentDescription = OnboardingStrings.selectedDescription(title, selected)
             }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioMark(selected = selected)
         Spacer(Modifier.width(11.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = BaimiaoType.titleSmall,
-                color = colors.ink,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = hint,
-                style = BaimiaoType.bodySmall,
-                color = colors.inkMuted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = title,
+            style = BaimiaoType.titleSmall,
+            color = colors.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         Spacer(Modifier.width(10.dp))
         ReaderModeGlyph(paged = paged)
     }
@@ -982,7 +957,7 @@ private fun DeclarationBadge(
     ) {
         Text(
             text = text,
-            style = BaimiaoType.labelSmall,
+            style = BaimiaoType.labelMedium,
             color = foreground,
             maxLines = 1,
         )

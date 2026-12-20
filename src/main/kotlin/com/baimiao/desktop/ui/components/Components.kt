@@ -1,20 +1,24 @@
 package com.baimiao.desktop.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollbarStyle
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +40,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -42,27 +48,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.focusable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -75,8 +79,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import com.baimiao.desktop.ui.theme.BaimiaoColors
 import com.baimiao.desktop.ui.theme.BaimiaoSerif
 import com.baimiao.desktop.ui.theme.BaimiaoTheme
 import com.baimiao.desktop.ui.theme.BaimiaoType
@@ -129,16 +135,17 @@ fun BaimiaoButton(
     primary: Boolean = true,
     danger: Boolean = false,
     leadingIcon: ImageVector? = null,
-    minHeight: Dp = 44.dp,
+    minHeight: Dp = 38.dp,
     contentDescription: String? = null,
 ) {
     val colors = BaimiaoTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
     val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(4.dp)
-    val scale by animateFloatAsState(if (pressed && enabled) 0.98f else 1f, tween(90), label = "buttonPress")
-    val bg = when {
+    val strong = primary || danger
+    val baseBg = when {
         !enabled -> colors.rule
         danger -> colors.seal
         primary -> colors.indigo
@@ -146,21 +153,34 @@ fun BaimiaoButton(
     }
     val fg = when {
         !enabled -> colors.inkFaint
-        primary || danger -> colors.onIndigo
+        strong -> colors.onIndigo
         else -> colors.ink
     }
-    val focusColor = if (primary || danger) colors.seal else colors.indigo
+    val bg = when {
+        !enabled -> baseBg
+        pressed -> if (strong) lerp(baseBg, fg, 0.18f) else colors.pressedSurface
+        hovered -> if (strong) lerp(baseBg, fg, 0.10f) else colors.hoverSurface
+        else -> baseBg
+    }
+    val focusColor = if (strong) colors.seal else colors.indigo
+    val borderColor = when {
+        focused -> focusColor
+        !enabled || strong -> Color.Transparent
+        hovered || pressed -> colors.hoverBorder
+        else -> colors.rule
+    }
+    val borderWidth = when {
+        focused -> 2.dp
+        !enabled || strong -> 0.dp
+        else -> 0.8.dp
+    }
     Row(
         modifier = modifier
-            .graphicsLayer { scaleX = scale; scaleY = scale }
             .heightIn(min = minHeight)
             .clip(shape)
             .background(bg)
-            .border(
-                width = if (focused) 2.dp else if (!primary && !danger) 0.8.dp else 0.dp,
-                color = if (focused) focusColor else colors.rule,
-                shape = shape,
-            )
+            .border(width = borderWidth, color = borderColor, shape = shape)
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .semantics { if (contentDescription != null) this.contentDescription = contentDescription }
             .clickable(
                 interactionSource = interaction,
@@ -169,7 +189,7 @@ fun BaimiaoButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 18.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -189,18 +209,28 @@ fun BaimiaoIconButton(
     modifier: Modifier = Modifier,
     tint: Color? = null,
     enabled: Boolean = true,
-    size: Dp = 40.dp,
+    size: Dp = 36.dp,
     iconSize: Dp = 20.dp,
 ) {
     val colors = BaimiaoTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(4.dp)
+    val bg = when {
+        !enabled -> Color.Transparent
+        pressed -> colors.pressedSurface
+        hovered -> colors.hoverSurface
+        else -> Color.Transparent
+    }
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
+            .background(bg)
             .border(if (focused) 2.dp else 0.dp, if (focused) colors.indigo else Color.Transparent, shape)
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -232,12 +262,22 @@ fun BaimiaoTextButton(
     val colors = BaimiaoTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(4.dp)
+    val bg = when {
+        !enabled -> Color.Transparent
+        pressed -> colors.pressedSurface
+        hovered -> colors.hoverSurface
+        else -> Color.Transparent
+    }
     Box(
         modifier = modifier
-            .heightIn(min = 34.dp)
+            .heightIn(min = 32.dp)
             .clip(shape)
+            .background(bg)
             .border(if (focused) 2.dp else 0.dp, if (focused) colors.indigo else Color.Transparent, shape)
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -245,7 +285,7 @@ fun BaimiaoTextButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -269,7 +309,24 @@ fun BaimiaoChoiceChip(
     val colors = BaimiaoTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
     val shape = RoundedCornerShape(3.dp)
+    val baseBg = if (selected) colors.indigo else colors.paperRaised
+    val bg = when {
+        !enabled -> baseBg
+        selected && pressed -> lerp(baseBg, colors.onIndigo, 0.16f)
+        selected && hovered -> lerp(baseBg, colors.onIndigo, 0.10f)
+        pressed -> colors.pressedSurface
+        hovered -> colors.hoverSurface
+        else -> baseBg
+    }
+    val borderColor = when {
+        focused -> colors.seal
+        selected -> colors.indigo
+        enabled && (hovered || pressed) -> colors.hoverBorder
+        else -> colors.rule
+    }
     val selectionModifier = if (multiSelect) {
         Modifier.toggleable(
             value = selected,
@@ -291,20 +348,17 @@ fun BaimiaoChoiceChip(
     }
     Box(
         modifier = modifier
-            .heightIn(min = 34.dp)
+            .heightIn(min = 32.dp)
             .clip(shape)
-            .background(if (selected) colors.indigo else colors.paperRaised)
+            .background(bg)
             .border(
                 width = if (focused) 2.dp else 0.8.dp,
-                color = when {
-                    focused -> colors.seal
-                    selected -> colors.indigo
-                    else -> colors.rule
-                },
+                color = borderColor,
                 shape = shape,
             )
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .then(selectionModifier)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(horizontal = 11.dp, vertical = 6.dp)
             .semantics { if (selected) contentDescription = "$text，已选中" },
         contentAlignment = Alignment.Center,
     ) {
@@ -314,6 +368,7 @@ fun BaimiaoChoiceChip(
             color = when {
                 !enabled -> colors.inkFaint
                 selected -> colors.onIndigo
+                hovered || pressed -> colors.ink
                 else -> colors.inkMuted
             },
             maxLines = 2,
@@ -331,7 +386,7 @@ fun SectionTitle(
 ) {
     val colors = BaimiaoTheme.colors
     Row(
-        modifier = modifier.fillMaxWidth().heightIn(min = 44.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -361,7 +416,7 @@ fun SubpageHeader(
     val colors = BaimiaoTheme.colors
     Column(modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
@@ -438,10 +493,15 @@ fun InlineNotice(
 }
 
 @Composable
-fun FoldedLineMark(modifier: Modifier = Modifier, color: Color? = null) {
+fun FoldedLineMark(
+    modifier: Modifier = Modifier,
+    color: Color? = null,
+    width: Dp = 76.dp,
+    height: Dp = 52.dp,
+) {
     val colors = BaimiaoTheme.colors
     val stroke = color ?: colors.inkFaint
-    Canvas(modifier.size(width = 76.dp, height = 52.dp)) {
+    Canvas(modifier.size(width = width, height = height)) {
         val w = size.width
         val h = size.height
         val path = Path().apply {
@@ -476,16 +536,16 @@ fun EmptyState(
 ) {
     val colors = BaimiaoTheme.colors
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        FoldedLineMark()
-        Spacer(Modifier.height(14.dp))
+        FoldedLineMark(width = 60.dp, height = 42.dp)
+        Spacer(Modifier.height(12.dp))
         Text(title, style = BaimiaoType.headlineSmall, color = colors.ink, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text(message, style = BaimiaoType.bodyMedium, color = colors.inkMuted, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 440.dp))
         if (actionText != null && onAction != null) {
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
             BaimiaoButton(text = actionText, onClick = onAction)
         }
     }
@@ -501,16 +561,16 @@ fun ErrorState(
 ) {
     val colors = BaimiaoTheme.colors
     Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 36.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        FoldedLineMark(color = colors.seal)
-        Spacer(Modifier.height(14.dp))
+        FoldedLineMark(color = colors.seal, width = 60.dp, height = 42.dp)
+        Spacer(Modifier.height(12.dp))
         Text(title, style = BaimiaoType.headlineSmall, color = colors.ink, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text(message, style = BaimiaoType.bodyMedium, color = colors.inkMuted, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 440.dp))
         if (onRetry != null) {
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(16.dp))
             BaimiaoButton(text = retryText, onClick = onRetry, leadingIcon = Icons.Outlined.Refresh)
         }
     }
@@ -535,15 +595,15 @@ fun OfflineBanner(text: String = "当前离线，正在显示已保存的内容"
 @Composable
 fun BaimiaoSnackbarBar(message: String, modifier: Modifier = Modifier) {
     val colors = BaimiaoTheme.colors
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(6.dp)
     Row(
         modifier = modifier
-            .widthIn(max = 560.dp)
+            .widthIn(max = 480.dp)
             .shadow(6.dp, shape)
             .clip(shape)
             .background(colors.paperRaised)
             .border(0.6.dp, colors.rule, shape)
-            .padding(horizontal = 14.dp, vertical = 11.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -601,7 +661,7 @@ fun MangaCover(
     coverUrl: String?,
     modifier: Modifier = Modifier,
     localFile: File? = null,
-    cornerRadius: Dp = 3.dp,
+    cornerRadius: Dp = 5.dp,
     contentDescription: String? = "《$title》封面",
 ) {
     val colors = BaimiaoTheme.colors
@@ -671,15 +731,15 @@ fun BaimiaoConfirmDialog(
             modifier = Modifier
                 .padding(24.dp)
                 .widthIn(max = 460.dp)
-                .shadow(10.dp, panelShape)
+                .shadow(12.dp, panelShape)
                 .clip(panelShape)
                 .background(colors.paperRaised)
                 .border(0.6.dp, colors.rule, panelShape)
                 .clickable(interactionSource = panelInteraction, indication = null, onClick = {})
-                .padding(22.dp),
+                .padding(horizontal = 22.dp, vertical = 20.dp),
         ) {
             Text(title, style = BaimiaoType.headlineSmall, color = colors.ink)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(message, style = BaimiaoType.bodyMedium, color = colors.inkMuted)
             Spacer(Modifier.height(20.dp))
             Row(
@@ -687,24 +747,62 @@ fun BaimiaoConfirmDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BaimiaoButton(text = dismissText, onClick = onDismissRequest, primary = false, minHeight = 40.dp)
+                BaimiaoButton(
+                    text = dismissText,
+                    onClick = onDismissRequest,
+                    modifier = Modifier.widthIn(min = 76.dp),
+                    primary = false,
+                )
                 BaimiaoButton(
                     text = confirmText,
                     onClick = onConfirm,
+                    modifier = Modifier.widthIn(min = 76.dp),
                     primary = !dangerous,
                     danger = dangerous,
-                    minHeight = 40.dp,
                 )
             }
         }
     }
 }
 
-/** A narrow scroll container with stable scrollbar-free styling, used by settings/privacy pages. */
+/** Slim warm-paper desktop scrollbar shared by scroll containers. */
+@Composable
+fun rememberBaimiaoScrollbarStyle(
+    colors: BaimiaoColors = BaimiaoTheme.colors,
+): ScrollbarStyle = remember(colors) {
+    ScrollbarStyle(
+        minimalHeight = 28.dp,
+        thickness = 8.dp,
+        shape = RoundedCornerShape(4.dp),
+        hoverDurationMillis = 160,
+        unhoverColor = colors.ink.copy(alpha = 0.16f),
+        hoverColor = colors.ink.copy(alpha = 0.42f),
+    )
+}
+
+/** A vertical scroll container with a slim desktop scrollbar overlay. */
 @Composable
 fun ScrollableColumn(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Column(modifier.verticalScroll(rememberScrollState())) { content() }
+    val colors = BaimiaoTheme.colors
+    val scrollState = rememberScrollState()
+    Box(modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(scrollState),
+        ) {
+            content()
+        }
+        VerticalScrollbar(
+            adapter = rememberScrollbarAdapter(scrollState),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .padding(vertical = 2.dp, horizontal = 2.dp),
+            style = rememberBaimiaoScrollbarStyle(colors),
+        )
+    }
 }

@@ -3,6 +3,8 @@ package com.baimiao.desktop.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -26,7 +29,13 @@ import com.baimiao.desktop.data.settings.ThemeMode
 import com.baimiao.desktop.ui.components.BaimiaoButton
 import com.baimiao.desktop.ui.components.BaimiaoChoiceChip
 import com.baimiao.desktop.ui.components.BaimiaoConfirmDialog
+import com.baimiao.desktop.ui.components.BaimiaoIconButton
+import com.baimiao.desktop.ui.components.BaimiaoTextButton
+import com.baimiao.desktop.ui.components.EmptyState
+import com.baimiao.desktop.ui.components.ScrollableColumn
 import com.baimiao.desktop.ui.theme.BaimiaoTheme
+import com.baimiao.desktop.ui.theme.BaimiaoType
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -145,5 +154,84 @@ class UiSmokeTest {
         onNodeWithText("重试").performClick()
         waitForIdle()
         onNodeWithTag("count").assertTextEquals("2")
+    }
+
+    @Test
+    fun smallTypeStylesStayReadable() {
+        val labelSmall = BaimiaoType.labelSmall
+        val labelMedium = BaimiaoType.labelMedium
+        val bodySmall = BaimiaoType.bodySmall
+        assertTrue(labelSmall.fontSize.value >= 12f)
+        assertTrue(labelMedium.fontSize.value >= 12f)
+        assertTrue(bodySmall.fontSize.value >= 13f)
+        assertTrue(labelSmall.lineHeight.value >= labelSmall.fontSize.value * 1.3f)
+        assertTrue(labelMedium.lineHeight.value >= labelMedium.fontSize.value * 1.3f)
+        assertTrue(bodySmall.lineHeight.value >= bodySmall.fontSize.value * 1.4f)
+    }
+
+    @Test
+    fun iconAndTextButtonsRespectEnabledAndClick() = runComposeUiTest {
+        var iconClicks = 0
+        var textClicks = 0
+        setContent {
+            BaimiaoTheme(ThemeMode.LIGHT) {
+                Column {
+                    BaimiaoIconButton(
+                        icon = Icons.Outlined.Refresh,
+                        contentDescription = "刷新列表",
+                        onClick = { iconClicks++ },
+                    )
+                    BaimiaoIconButton(
+                        icon = Icons.Outlined.Refresh,
+                        contentDescription = "禁用刷新",
+                        onClick = { iconClicks += 10 },
+                        enabled = false,
+                    )
+                    BaimiaoTextButton(text = "查看全部", onClick = { textClicks++ })
+                    BaimiaoTextButton(text = "禁用操作", onClick = { textClicks += 10 }, enabled = false)
+                }
+            }
+        }
+        onNodeWithContentDescription("刷新列表").performClick()
+        onNodeWithContentDescription("禁用刷新").performClick()
+        onNodeWithText("查看全部").performClick()
+        onNodeWithText("禁用操作").performClick()
+        waitForIdle()
+        assertEquals(1, iconClicks)
+        assertEquals(1, textClicks)
+    }
+
+    @Test
+    fun scrollableColumnRendersContent() = runComposeUiTest {
+        setContent {
+            BaimiaoTheme(ThemeMode.LIGHT) {
+                ScrollableColumn(modifier = Modifier.fillMaxSize()) {
+                    repeat(24) { index ->
+                        Text("滚动条目 $index", modifier = Modifier.testTag("scroll_item_$index"))
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("scroll_item_0").assertExists()
+        onNodeWithTag("scroll_item_0").assertTextEquals("滚动条目 0")
+    }
+
+    @Test
+    fun emptyStateActionIsClickable() = runComposeUiTest {
+        var clicks = 0
+        setContent {
+            BaimiaoTheme(ThemeMode.LIGHT) {
+                EmptyState(
+                    title = "书架还是空的",
+                    message = "从发现页收藏作品后会出现在这里。",
+                    actionText = "去发现",
+                    onAction = { clicks++ },
+                )
+            }
+        }
+        onNodeWithText("去发现").performClick()
+        waitForIdle()
+        assertEquals(1, clicks)
     }
 }

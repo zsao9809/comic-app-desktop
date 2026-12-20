@@ -5,7 +5,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,6 +49,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -62,7 +67,6 @@ import com.baimiao.desktop.data.db.ReadingStats
 import com.baimiao.desktop.data.download.DownloadState
 import com.baimiao.desktop.data.download.DownloadTask
 import com.baimiao.desktop.ui.components.BaimiaoTextButton
-import com.baimiao.desktop.ui.components.BrandMark
 import com.baimiao.desktop.ui.components.Hairline
 import com.baimiao.desktop.ui.components.InlineNotice
 import com.baimiao.desktop.ui.components.NoticeTone
@@ -74,14 +78,16 @@ import kotlinx.coroutines.coroutineScope
 
 private object ProfileStrings {
     const val TITLE = "我的"
-    const val SUBTITLE = "没有账号，阅读痕迹默认只留在这台设备上。"
     const val PREVIEW_BADGE = "预览版"
-    const val PREVIEW_HEADER_HINT = "含非官方实验源"
-    const val RELEASE_HEADER_HINT = "仅官方来源"
     const val STAT_LIBRARY = "藏书"
     const val STAT_COMPLETED = "已读"
     const val STAT_WEEK = "本周翻阅"
     const val STATS_PLACEHOLDER = "—"
+    const val STATS_TITLE = "阅读统计"
+    const val LOCAL_DATA_TITLE = "本机数据"
+    const val LOCAL_DATA_LINE = "默认仅保存在本机，主动使用 WebDAV 同步或上传时才会发送数据。"
+    const val PREVIEW_LINE = "预览版含非官方实验源，仅供个人调试。"
+    const val DATA_PATH_LABEL = "数据目录"
     const val SECTION_READING = "阅读"
     const val SECTION_PREFERENCES = "偏好与设置"
     const val SECTION_CONTENT = "内容与关于"
@@ -96,12 +102,7 @@ private object ProfileStrings {
     const val SOURCE_FALLBACK = "内容源"
     const val RETRY = "重试"
     const val GO_DISCOVER = "去发现"
-    const val NO_HISTORY_HINT = "还没有阅读记录，去发现页挑一本开始读吧。"
-    const val PREVIEW_NOTICE_TITLE = "预览版 · 含非官方实验源"
-    const val PREVIEW_NOTICE_BODY = "非官方来源仅供个人调试；正式版不包含这些来源与密钥。"
-    const val RELEASE_NOTICE_TITLE = "仅官方来源：咚漫、MangaDex"
-    const val RELEASE_NOTICE_BODY = "白描不托管漫画；阅读记录与下载默认只保存在本机，可随时清除；只有你主动使用 WebDAV 同步/上传时，书架、历史与阅读进度才会发送到你配置的服务器。"
-    const val FOOTER_LOCAL = "默认仅保存在本机 · 主动同步才上传 · 无账号 · 无广告"
+    const val NO_HISTORY_HINT = "还没有阅读记录。"
 
     fun versionBadge(version: String) = "v$version"
     fun activeDays(days: Int) = "本周活跃 $days 天"
@@ -109,7 +110,6 @@ private object ProfileStrings {
     fun readerSummary(mode: String, background: String) = "$mode · $background"
     fun statsLoadFailed(detail: String) = "阅读统计暂时没能读取：$detail"
     fun downloadRefreshFailed(detail: String) = "下载列表刷新失败：$detail"
-    fun footerPath(path: String) = "本地数据目录：$path"
 
     fun completedDownloads(chapters: Int, bytes: String) = "$chapters 话 · $bytes"
     fun activeDownloads(count: Int) = "$count 个进行中"
@@ -159,11 +159,11 @@ private suspend fun <T> profileLoadAttempt(block: suspend () -> T): Result<T> = 
 }
 
 /**
- * 我的 / 个人中心：阅读统计条、阅读/偏好/内容分组入口与本机数据声明。
+ * 我的 / 个人中心：桌面双栏布局，左侧为阅读统计与本机数据目录，右侧为阅读、偏好与内容入口。
  *
  * - 统计通过 container.library.getReadingStats() 在进入页面时加载，失败保留旧值并可重试；
  * - 下载摘要实时汇总 downloadManager.tasks；全 0 时不显示摘要；
- * - 预览版显示“预览版 · 含非官方实验源”与免责声明，正式版显示“仅官方来源：咚漫、MangaDex”。
+ * - 预览版在页头显示“预览版”徽标，并在本机数据卡片中保留一行说明。
  */
 @Composable
 fun ProfileScreen(
@@ -221,141 +221,103 @@ fun ProfileScreen(
         mode = settings.reader.mode.label,
         background = settings.reader.background.label,
     )
+    val rootPath = container.paths.root.toString()
 
-    Box(modifier.fillMaxSize().background(colors.paper)) {
+    Box(modifier.fillMaxSize().background(colors.paper).testTag("profile_screen")) {
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .widthIn(max = 860.dp)
+                .widthIn(max = 1120.dp)
                 .fillMaxWidth()
                 .fillMaxHeight(),
         ) {
             ProfileHeader(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 28.dp)
-                    .padding(top = 20.dp, bottom = 14.dp),
+                    .padding(horizontal = 32.dp, vertical = 20.dp),
             )
-            Hairline(Modifier.padding(horizontal = 28.dp))
+            Hairline(Modifier.padding(horizontal = 32.dp))
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 28.dp, end = 28.dp, top = 18.dp, bottom = 28.dp),
+            Box(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                StatsStrip(stats = currentStats)
-
-                Box(Modifier.fillMaxWidth().heightIn(min = 26.dp).padding(start = 4.dp, top = 8.dp)) {
-                    if (currentStats != null) {
-                        Text(
-                            text = ProfileStrings.activeDays(currentStats.activeDaysThisWeek),
-                            style = BaimiaoType.labelSmall,
-                            color = colors.inkFaint,
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 1120.dp)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = 36.dp),
+                ) {
+                    if (currentStatsError != null) {
+                        InlineNotice(
+                            message = currentStatsError,
+                            actionText = ProfileStrings.RETRY,
+                            onAction = { statsTick += 1 },
+                            tone = NoticeTone.ERROR,
                         )
+                        Spacer(Modifier.height(12.dp))
+                    }
+
+                    if (currentStats != null && currentHistoryCount == 0) {
+                        NoHistoryHint(onGoDiscover = onGoDiscover)
+                        Spacer(Modifier.height(12.dp))
+                    }
+
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val twoPane = maxWidth >= 760.dp
+                        if (twoPane) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Column(Modifier.weight(0.9f)) {
+                                    StatsCard(stats = currentStats)
+                                    Spacer(Modifier.height(16.dp))
+                                    LocalDataCard(rootPath = rootPath)
+                                }
+                                Column(Modifier.weight(1.35f)) {
+                                    NavigationSections(
+                                        historyCount = currentHistoryCount,
+                                        downloadSummary = downloadSummary,
+                                        readerSummary = readerSummary,
+                                        themeLabel = settings.theme.label,
+                                        sourceName = sourceName,
+                                        onOpenHistory = onOpenHistory,
+                                        onOpenDownloads = onOpenDownloads,
+                                        onOpenReaderSettings = onOpenReaderSettings,
+                                        onOpenSettings = onOpenSettings,
+                                        onOpenSync = onOpenSync,
+                                        onOpenSourceInfo = onOpenSourceInfo,
+                                        onOpenAbout = onOpenAbout,
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(Modifier.fillMaxWidth()) {
+                                StatsCard(stats = currentStats)
+                                Spacer(Modifier.height(16.dp))
+                                LocalDataCard(rootPath = rootPath)
+                                Spacer(Modifier.height(20.dp))
+                                NavigationSections(
+                                    historyCount = currentHistoryCount,
+                                    downloadSummary = downloadSummary,
+                                    readerSummary = readerSummary,
+                                    themeLabel = settings.theme.label,
+                                    sourceName = sourceName,
+                                    onOpenHistory = onOpenHistory,
+                                    onOpenDownloads = onOpenDownloads,
+                                    onOpenReaderSettings = onOpenReaderSettings,
+                                    onOpenSettings = onOpenSettings,
+                                    onOpenSync = onOpenSync,
+                                    onOpenSourceInfo = onOpenSourceInfo,
+                                    onOpenAbout = onOpenAbout,
+                                )
+                            }
+                        }
                     }
                 }
-
-                if (currentStatsError != null) {
-                    InlineNotice(
-                        message = currentStatsError,
-                        actionText = ProfileStrings.RETRY,
-                        onAction = { statsTick += 1 },
-                        tone = NoticeTone.ERROR,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-
-                if (currentStats != null && currentHistoryCount == 0) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = ProfileStrings.NO_HISTORY_HINT,
-                            style = BaimiaoType.bodySmall,
-                            color = colors.inkMuted,
-                            modifier = Modifier.weight(1f),
-                        )
-                        BaimiaoTextButton(text = ProfileStrings.GO_DISCOVER, onClick = onGoDiscover)
-                    }
-                }
-
-                ProfileSection(title = ProfileStrings.SECTION_READING) {
-                    ProfileRow(
-                        icon = Icons.Outlined.History,
-                        label = ProfileStrings.HISTORY,
-                        value = currentHistoryCount?.let { ProfileStrings.historyCount(it) },
-                        onClick = onOpenHistory,
-                    )
-                    Hairline(Modifier.padding(start = 44.dp))
-                    ProfileRow(
-                        icon = Icons.Outlined.Download,
-                        label = ProfileStrings.DOWNLOADS,
-                        value = downloadSummary,
-                        onClick = onOpenDownloads,
-                    )
-                    Hairline(Modifier.padding(start = 44.dp))
-                    ProfileRow(
-                        icon = Icons.Outlined.Tune,
-                        label = ProfileStrings.READER_SETTINGS,
-                        value = readerSummary,
-                        onClick = onOpenReaderSettings,
-                    )
-                }
-
-                ProfileSection(title = ProfileStrings.SECTION_PREFERENCES) {
-                    ProfileRow(
-                        icon = Icons.Outlined.Settings,
-                        label = ProfileStrings.SETTINGS,
-                        value = settings.theme.label,
-                        onClick = onOpenSettings,
-                    )
-                    Hairline(Modifier.padding(start = 44.dp))
-                    ProfileRow(
-                        icon = Icons.Outlined.Refresh,
-                        label = ProfileStrings.SYNC,
-                        value = ProfileStrings.SYNC_VALUE,
-                        onClick = onOpenSync,
-                        modifier = Modifier.testTag("profile_open_sync"),
-                    )
-                }
-
-                ProfileSection(title = ProfileStrings.SECTION_CONTENT) {
-                    ProfileRow(
-                        icon = Icons.Outlined.Explore,
-                        label = ProfileStrings.SOURCE,
-                        value = sourceName,
-                        onClick = onOpenSourceInfo,
-                    )
-                    Hairline(Modifier.padding(start = 44.dp))
-                    ProfileRow(
-                        icon = Icons.Outlined.Info,
-                        label = ProfileStrings.ABOUT,
-                        value = AppInfo.version,
-                        onClick = onOpenAbout,
-                    )
-                }
-
-                Spacer(Modifier.height(26.dp))
-                EditionNotice()
-                Spacer(Modifier.height(22.dp))
-                Hairline()
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = ProfileStrings.FOOTER_LOCAL,
-                    style = BaimiaoType.labelSmall,
-                    color = colors.inkFaint,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = ProfileStrings.footerPath(container.paths.root.toString()),
-                    style = BaimiaoType.labelSmall,
-                    color = colors.inkFaint,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
@@ -364,50 +326,27 @@ fun ProfileScreen(
 @Composable
 private fun ProfileHeader(modifier: Modifier = Modifier) {
     val colors = BaimiaoTheme.colors
-    Column(modifier) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BrandMark(compact = true)
-            Spacer(Modifier.width(10.dp))
-            HeaderBadge(
-                text = ProfileStrings.versionBadge(AppInfo.version),
-                background = colors.indigoSoft,
-                foreground = colors.indigo,
-            )
-            if (AppInfo.isPreview) {
-                Spacer(Modifier.width(6.dp))
-                HeaderBadge(
-                    text = ProfileStrings.PREVIEW_BADGE,
-                    background = colors.sealSoft,
-                    foreground = colors.seal,
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = if (AppInfo.isPreview) {
-                    ProfileStrings.PREVIEW_HEADER_HINT
-                } else {
-                    ProfileStrings.RELEASE_HEADER_HINT
-                },
-                style = BaimiaoType.labelSmall,
-                color = if (AppInfo.isPreview) colors.seal else colors.inkFaint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 10.dp),
-            )
-        }
-        Spacer(Modifier.height(10.dp))
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = ProfileStrings.TITLE,
             style = BaimiaoType.displaySmall,
             color = colors.ink,
             modifier = Modifier.semantics { heading() },
         )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = ProfileStrings.SUBTITLE,
-            style = BaimiaoType.bodySmall,
-            color = colors.inkMuted,
+        Spacer(Modifier.weight(1f))
+        HeaderBadge(
+            text = ProfileStrings.versionBadge(AppInfo.version),
+            background = colors.indigoSoft,
+            foreground = colors.indigo,
         )
+        if (AppInfo.isPreview) {
+            Spacer(Modifier.width(6.dp))
+            HeaderBadge(
+                text = ProfileStrings.PREVIEW_BADGE,
+                background = colors.sealSoft,
+                foreground = colors.seal,
+            )
+        }
     }
 }
 
@@ -415,13 +354,13 @@ private fun ProfileHeader(modifier: Modifier = Modifier) {
 private fun HeaderBadge(text: String, background: Color, foreground: Color) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(3.dp))
             .background(background)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Text(
             text = text,
-            style = BaimiaoType.labelSmall,
+            style = BaimiaoType.labelMedium,
             color = foreground,
             maxLines = 1,
         )
@@ -429,39 +368,76 @@ private fun HeaderBadge(text: String, background: Color, foreground: Color) {
 }
 
 @Composable
-private fun StatsStrip(stats: ReadingStats?, modifier: Modifier = Modifier) {
+private fun NoHistoryHint(onGoDiscover: () -> Unit) {
     val colors = BaimiaoTheme.colors
     val shape = RoundedCornerShape(4.dp)
-    val placeholder = ProfileStrings.STATS_PLACEHOLDER
-    val libraryValue = stats?.libraryCount?.toString() ?: placeholder
-    val completedValue = stats?.completedChapters?.toString() ?: placeholder
-    val weeklyValue = stats?.chaptersThisWeek?.toString() ?: placeholder
     Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.paperRaised)
+            .border(0.6.dp, colors.rule, shape)
+            .padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = ProfileStrings.NO_HISTORY_HINT,
+            style = BaimiaoType.bodySmall,
+            color = colors.inkMuted,
+            modifier = Modifier.weight(1f),
+        )
+        BaimiaoTextButton(text = ProfileStrings.GO_DISCOVER, onClick = onGoDiscover)
+    }
+}
+
+@Composable
+private fun StatsCard(stats: ReadingStats?, modifier: Modifier = Modifier) {
+    val colors = BaimiaoTheme.colors
+    val shape = RoundedCornerShape(6.dp)
+    val placeholder = ProfileStrings.STATS_PLACEHOLDER
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(colors.paperRaised)
             .border(0.6.dp, colors.rule, shape)
-            .padding(horizontal = 6.dp, vertical = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
-        StatCell(
-            value = libraryValue,
-            label = ProfileStrings.STAT_LIBRARY,
-            modifier = Modifier.weight(1f),
-        )
-        StatDivider()
-        StatCell(
-            value = completedValue,
-            label = ProfileStrings.STAT_COMPLETED,
-            modifier = Modifier.weight(1f),
-        )
-        StatDivider()
-        StatCell(
-            value = weeklyValue,
-            label = ProfileStrings.STAT_WEEK,
-            modifier = Modifier.weight(1f),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = ProfileStrings.STATS_TITLE,
+                style = BaimiaoType.titleMedium,
+                color = colors.ink,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            if (stats != null) {
+                Text(
+                    text = ProfileStrings.activeDays(stats.activeDaysThisWeek),
+                    style = BaimiaoType.labelMedium,
+                    color = colors.inkMuted,
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatCell(
+                value = stats?.libraryCount?.toString() ?: placeholder,
+                label = ProfileStrings.STAT_LIBRARY,
+                modifier = Modifier.weight(1f),
+            )
+            StatDivider()
+            StatCell(
+                value = stats?.completedChapters?.toString() ?: placeholder,
+                label = ProfileStrings.STAT_COMPLETED,
+                modifier = Modifier.weight(1f),
+            )
+            StatDivider()
+            StatCell(
+                value = stats?.chaptersThisWeek?.toString() ?: placeholder,
+                label = ProfileStrings.STAT_WEEK,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -498,23 +474,150 @@ private fun StatCell(value: String, label: String, modifier: Modifier = Modifier
 }
 
 @Composable
+private fun LocalDataCard(rootPath: String, modifier: Modifier = Modifier) {
+    val colors = BaimiaoTheme.colors
+    val shape = RoundedCornerShape(6.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.paperRaised)
+            .border(0.6.dp, colors.rule, shape)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
+    ) {
+        Text(
+            text = ProfileStrings.LOCAL_DATA_TITLE,
+            style = BaimiaoType.titleMedium,
+            color = colors.ink,
+            modifier = Modifier.semantics { heading() },
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = ProfileStrings.LOCAL_DATA_LINE,
+            style = BaimiaoType.bodySmall,
+            color = colors.inkMuted,
+        )
+        if (AppInfo.isPreview) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = ProfileStrings.PREVIEW_LINE,
+                style = BaimiaoType.bodySmall,
+                color = colors.seal,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = ProfileStrings.DATA_PATH_LABEL,
+            style = BaimiaoType.labelMedium,
+            color = colors.inkMuted,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = rootPath,
+            style = BaimiaoType.bodySmall,
+            color = colors.ink,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun NavigationSections(
+    historyCount: Int?,
+    downloadSummary: String?,
+    readerSummary: String,
+    themeLabel: String,
+    sourceName: String,
+    onOpenHistory: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenReaderSettings: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenSync: () -> Unit,
+    onOpenSourceInfo: () -> Unit,
+    onOpenAbout: () -> Unit,
+) {
+    ProfileSection(title = ProfileStrings.SECTION_READING) {
+        ProfileRow(
+            icon = Icons.Outlined.History,
+            label = ProfileStrings.HISTORY,
+            value = historyCount?.let { ProfileStrings.historyCount(it) },
+            onClick = onOpenHistory,
+        )
+        Hairline(Modifier.padding(horizontal = 14.dp))
+        ProfileRow(
+            icon = Icons.Outlined.Download,
+            label = ProfileStrings.DOWNLOADS,
+            value = downloadSummary,
+            onClick = onOpenDownloads,
+        )
+        Hairline(Modifier.padding(horizontal = 14.dp))
+        ProfileRow(
+            icon = Icons.Outlined.Tune,
+            label = ProfileStrings.READER_SETTINGS,
+            value = readerSummary,
+            onClick = onOpenReaderSettings,
+        )
+    }
+
+    ProfileSection(title = ProfileStrings.SECTION_PREFERENCES) {
+        ProfileRow(
+            icon = Icons.Outlined.Settings,
+            label = ProfileStrings.SETTINGS,
+            value = themeLabel,
+            onClick = onOpenSettings,
+        )
+        Hairline(Modifier.padding(horizontal = 14.dp))
+        ProfileRow(
+            icon = Icons.Outlined.Refresh,
+            label = ProfileStrings.SYNC,
+            value = ProfileStrings.SYNC_VALUE,
+            onClick = onOpenSync,
+            modifier = Modifier.testTag("profile_open_sync"),
+        )
+    }
+
+    ProfileSection(title = ProfileStrings.SECTION_CONTENT) {
+        ProfileRow(
+            icon = Icons.Outlined.Explore,
+            label = ProfileStrings.SOURCE,
+            value = sourceName,
+            onClick = onOpenSourceInfo,
+        )
+        Hairline(Modifier.padding(horizontal = 14.dp))
+        ProfileRow(
+            icon = Icons.Outlined.Info,
+            label = ProfileStrings.ABOUT,
+            value = AppInfo.version,
+            onClick = onOpenAbout,
+        )
+    }
+}
+
+@Composable
 private fun ProfileSection(
     title: String,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val colors = BaimiaoTheme.colors
-    Column(modifier.fillMaxWidth().padding(top = 24.dp)) {
+    val shape = RoundedCornerShape(6.dp)
+    Column(modifier.fillMaxWidth().padding(bottom = 18.dp)) {
         Text(
             text = title,
-            style = BaimiaoType.labelMedium,
-            color = colors.inkMuted,
-            modifier = Modifier.padding(start = 4.dp).semantics { heading() },
+            style = BaimiaoType.titleMedium,
+            color = colors.ink,
+            modifier = Modifier.padding(start = 2.dp, bottom = 8.dp).semantics { heading() },
         )
-        Spacer(Modifier.height(6.dp))
-        Hairline()
-        Spacer(Modifier.height(2.dp))
-        content()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(colors.paperRaised)
+                .border(0.6.dp, colors.rule, shape),
+        ) {
+            content()
+        }
     }
 }
 
@@ -529,14 +632,21 @@ private fun ProfileRow(
     val colors = BaimiaoTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(4.dp)
     val description = if (!value.isNullOrBlank()) "$label，$value" else label
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
+            .heightIn(min = 60.dp)
+            .padding(horizontal = 6.dp, vertical = 3.dp)
             .clip(shape)
-            .border(2.dp, if (focused) colors.indigo else Color.Transparent, shape)
+            .background(if (hovered) colors.paper else Color.Transparent)
+            .border(
+                width = if (focused) 2.dp else 0.dp,
+                color = if (focused) colors.indigo else Color.Transparent,
+                shape = shape,
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -544,25 +654,26 @@ private fun ProfileRow(
                 onClickLabel = "打开$label",
                 onClick = onClick,
             )
+            .pointerHoverIcon(PointerIcon.Hand)
             .semantics(mergeDescendants = true) { contentDescription = description }
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(30.dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background(if (focused) colors.indigoSoft else Color.Transparent),
+                .background(if (focused || hovered) colors.indigoSoft else Color.Transparent),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (focused) colors.indigo else colors.inkMuted,
+                tint = if (focused || hovered) colors.indigo else colors.inkMuted,
                 modifier = Modifier.size(18.dp),
             )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(10.dp))
         Text(
             text = label,
             style = BaimiaoType.bodyLarge,
@@ -580,56 +691,15 @@ private fun ProfileRow(
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 260.dp),
+                modifier = Modifier.widthIn(max = 220.dp),
             )
         }
         Spacer(Modifier.width(6.dp))
         Icon(
             imageVector = Icons.Outlined.KeyboardArrowRight,
             contentDescription = null,
-            tint = colors.inkMuted,
+            tint = colors.inkFaint,
             modifier = Modifier.size(18.dp),
         )
-    }
-}
-
-@Composable
-private fun EditionNotice(modifier: Modifier = Modifier) {
-    val colors = BaimiaoTheme.colors
-    val preview = AppInfo.isPreview
-    val shape = RoundedCornerShape(4.dp)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (preview) colors.sealSoft else colors.paperRaised)
-            .border(
-                width = 0.6.dp,
-                color = if (preview) colors.seal.copy(alpha = 0.35f) else colors.rule,
-                shape = shape,
-            )
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .padding(top = 5.dp)
-                .size(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(if (preview) colors.seal else colors.indigo),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = if (preview) ProfileStrings.PREVIEW_NOTICE_TITLE else ProfileStrings.RELEASE_NOTICE_TITLE,
-                style = BaimiaoType.labelLarge,
-                color = if (preview) colors.seal else colors.ink,
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = if (preview) ProfileStrings.PREVIEW_NOTICE_BODY else ProfileStrings.RELEASE_NOTICE_BODY,
-                style = BaimiaoType.bodySmall,
-                color = if (preview) colors.ink else colors.inkMuted,
-            )
-        }
     }
 }

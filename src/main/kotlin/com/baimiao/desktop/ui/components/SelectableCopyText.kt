@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -317,16 +318,19 @@ private fun SelectionToolbarButton(
     val colors = BaimiaoTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(3.dp)
     Box(
         modifier = modifier
-            .heightIn(min = 32.dp)
+            .heightIn(min = 30.dp)
             .clip(shape)
+            .background(if (hovered) colors.hoverSurface else Color.Transparent)
             .border(
                 width = if (focused) 2.dp else 0.dp,
                 color = if (focused) colors.indigo else Color.Transparent,
                 shape = shape,
             )
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -335,7 +339,7 @@ private fun SelectionToolbarButton(
                 onClick = onClick,
             )
             .semantics { contentDescription = description }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

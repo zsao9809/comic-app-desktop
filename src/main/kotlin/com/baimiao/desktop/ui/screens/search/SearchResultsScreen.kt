@@ -7,20 +7,20 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -47,7 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -65,9 +65,14 @@ import com.baimiao.desktop.ui.components.ErrorState
 import com.baimiao.desktop.ui.components.InlineLoading
 import com.baimiao.desktop.ui.components.InlineNotice
 import com.baimiao.desktop.ui.components.LocalImageLoader
-import com.baimiao.desktop.ui.components.MangaCover
 import com.baimiao.desktop.ui.components.NoticeTone
 import com.baimiao.desktop.ui.components.SubpageHeader
+import com.baimiao.desktop.ui.screens.common.DesktopComicCard
+import com.baimiao.desktop.ui.screens.common.DesktopContentMaxWidth
+import com.baimiao.desktop.ui.screens.common.DesktopGridColumns
+import com.baimiao.desktop.ui.screens.common.DesktopGridGap
+import com.baimiao.desktop.ui.screens.common.DesktopGridRowGap
+import com.baimiao.desktop.ui.screens.common.desktopPagePadding
 import com.baimiao.desktop.ui.theme.BaimiaoTheme
 import com.baimiao.desktop.ui.theme.BaimiaoType
 
@@ -119,11 +124,17 @@ fun SearchResultsScreen(
     val gridState = remember(controller, state.filters) { LazyGridState() }
 
     CompositionLocalProvider(LocalImageLoader provides container.imageLoader) {
-        Box(modifier = modifier.fillMaxSize().background(colors.paper)) {
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxSize()
+                .background(colors.paper)
+                .testTag("search_results_screen"),
+        ) {
+            val pagePadding = desktopPagePadding(maxWidth)
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .widthIn(max = 1180.dp)
+                    .widthIn(max = DesktopContentMaxWidth)
                     .fillMaxWidth()
                     .fillMaxHeight(),
             ) {
@@ -168,7 +179,7 @@ fun SearchResultsScreen(
                             onClearFilters = { controller.clearAllFilters() },
                             onRetryRefresh = { controller.refresh() },
                             enabledActions = !state.isLoadingInitial && !state.isRefreshing,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = pagePadding),
                         )
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             when {
@@ -222,17 +233,17 @@ fun SearchResultsScreen(
                                 }
                                 else -> {
                                     LazyVerticalGrid(
-                                        columns = GridCells.Adaptive(minSize = 150.dp),
+                                        columns = DesktopGridColumns,
                                         state = gridState,
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier.fillMaxSize().testTag("search_results_grid"),
                                         contentPadding = PaddingValues(
-                                            start = 28.dp,
-                                            end = 28.dp,
+                                            start = pagePadding,
+                                            end = pagePadding,
                                             top = 4.dp,
-                                            bottom = 28.dp,
+                                            bottom = 32.dp,
                                         ),
-                                        horizontalArrangement = Arrangement.spacedBy(18.dp),
-                                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(DesktopGridGap),
+                                        verticalArrangement = Arrangement.spacedBy(DesktopGridRowGap),
                                     ) {
                                         items(
                                             items = state.results,
@@ -383,7 +394,7 @@ private fun SearchFilterButton(
             ) {
                 Text(
                     text = if (activeCount > 99) "99+" else activeCount.toString(),
-                    style = BaimiaoType.labelSmall,
+                    style = BaimiaoType.labelMedium,
                     color = colors.onIndigo,
                     maxLines = 1,
                 )
@@ -406,7 +417,7 @@ private fun SearchSummarySection(
     modifier: Modifier = Modifier,
 ) {
     val colors = BaimiaoTheme.colors
-    Column(modifier.padding(top = 12.dp, bottom = 8.dp)) {
+    Column(modifier.padding(top = 14.dp, bottom = 6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -416,7 +427,7 @@ private fun SearchSummarySection(
                     text = if (query.isNotBlank()) SearchStrings.resultTitle(query) else SearchStrings.FILTER_RESULTS,
                     style = BaimiaoType.headlineSmall,
                     color = colors.ink,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
@@ -429,7 +440,7 @@ private fun SearchSummarySection(
                         text = subtitle,
                         style = BaimiaoType.bodySmall,
                         color = colors.inkMuted,
-                        maxLines = 3,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
@@ -446,7 +457,7 @@ private fun SearchSummarySection(
         if (isRefreshing) {
             InlineLoading(
                 text = SearchStrings.REFRESHING,
-                modifier = Modifier.padding(top = 6.dp),
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
         if (refreshError != null) {
@@ -455,7 +466,7 @@ private fun SearchSummarySection(
                 actionText = SearchStrings.RETRY,
                 onAction = onRetryRefresh,
                 tone = NoticeTone.ERROR,
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.padding(top = 6.dp),
             )
         }
     }
@@ -468,61 +479,28 @@ private fun SearchResultCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = BaimiaoTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(4.dp)
+    val title = comic.title.ifBlank { "未命名作品" }
     val creator = comic.author?.trim()?.takeIf { it.isNotEmpty() } ?: sourceName
     val meta = remember(comic.author, comic.status, comic.latestChapter, sourceName) {
         buildList {
             comic.author?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
-            if (comic.status != PublicationStatus.UNKNOWN) add(comic.status.label)
-            comic.latestChapter?.trim()?.takeIf { it.isNotEmpty() }?.let { add("更新至 $it") }
+            val latest = comic.latestChapter?.trim().orEmpty()
+            if (latest.isNotEmpty()) {
+                add("更新至 $latest")
+            } else if (comic.status != PublicationStatus.UNKNOWN) {
+                add(comic.status.label)
+            }
         }.ifEmpty { listOf(sourceName) }.joinToString(" · ")
     }
-    val description = SearchStrings.cardDescription(comic.title, creator)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .border(
-                width = 2.dp,
-                color = if (focused) colors.indigo else Color.Transparent,
-                shape = shape,
-            )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = SearchStrings.OPEN_DETAIL,
-                onClick = onClick,
-            )
-            .semantics(mergeDescendants = true) { contentDescription = description }
-            .padding(3.dp),
-    ) {
-        MangaCover(
-            title = comic.title,
-            coverUrl = comic.coverUrl,
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
-            cornerRadius = 3.dp,
-            contentDescription = null,
-        )
-        Text(
-            text = comic.title,
-            style = BaimiaoType.titleSmall,
-            color = colors.ink,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp).heightIn(min = 40.dp),
-        )
-        Text(
-            text = meta,
-            style = BaimiaoType.labelSmall,
-            color = colors.inkFaint,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-    }
+    DesktopComicCard(
+        title = title,
+        coverUrl = comic.coverUrl,
+        meta = meta,
+        onClick = onClick,
+        onClickLabel = SearchStrings.OPEN_DETAIL,
+        description = SearchStrings.cardDescription(title, creator),
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -556,25 +534,18 @@ private fun SearchLoadMoreFooter(
                     onClick = onLoadMore,
                     enabled = state.refreshError == null && !state.isRefreshing && !state.isLoadingInitial,
                     primary = false,
-                    minHeight = 42.dp,
+                    minHeight = 40.dp,
                 )
                 if (state.refreshError != null) {
                     Text(
                         text = SearchStrings.LOAD_MORE_BLOCKED,
-                        style = BaimiaoType.labelSmall,
-                        color = colors.inkFaint,
+                        style = BaimiaoType.labelMedium,
+                        color = colors.inkMuted,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
             }
-            state.results.isNotEmpty() -> {
-                Text(
-                    text = SearchStrings.LOAD_END,
-                    style = BaimiaoType.labelSmall,
-                    color = colors.inkFaint,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
+            else -> Spacer(Modifier.height(4.dp))
         }
     }
 }

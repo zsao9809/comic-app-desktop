@@ -27,8 +27,8 @@ CI 还会运行脚本校验 `dist/SHA256SUMS.txt` 与实际文件一致，并尽
 | WebDAV 客户端与配置 | `data/sync/webdav/WebDavPathsTest.kt`、`WebDavConfigStoreTest.kt`、`WebDavClientTest.kt` | `serverUrl`/`remoteDir`/`fileName` 规范化与非法值拒绝、非 HTTPS 硬拒绝、路径编码不重复编码；`webdav.json` 原子读写、缺省值、损坏/无效文件返回空、密文不含明文密码（测试注入 `SecretCipher`；Windows 上验证默认 DPAPI 往返，非 Windows 断言拒绝保存且不落盘明文）；本地 HTTPS MockWebServer（okhttp-tls 测试证书）覆盖测试连接 `OPTIONS`/405·501 回退 `PROPFIND Depth: 0` 不建目录、递归 `MKCOL` 201/405/409 与根目录跳过、GET 200/404/其他状态、PUT 200/201/204 与其他错误、不跟随 3xx 且不向其他主机转发 `Authorization`、Content-Length 与流式大小上限、401/403 可读错误、网络/超时/取消、密码不出现在错误消息 |
 | 更新检查 | `data/update/UpdateCheckerTest.kt` | 请求路径/header/UA、版本比较（preview 基础版本、段数值）、404 可读降级、非 2xx 不泄露响应 body、坏 JSON/缺字段、取消及时 |
 | 下载 | `data/download/DownloadStoreTest.kt`、`DownloadManagerTest.kt`、`DownloadManagerFakeDownloaderTest.kt`、`DownloadNetworkPolicyTest.kt`、`DownloadSpaceTest.kt`、`DownloadRetryTest.kt`、`DownloadHeadersTest.kt`、`ImageSignatureTest.kt`、`WindowsNetworkCostTest.kt`、`core/power/KeepAwakeControllerTest.kt` | SQL CAS 状态机与 QUEUED→FAILED；暂停/取消不写回；并发实时生效；启动恢复/.part 清理；计量网络阻塞排队、设置关闭立即放行、活动任务不被打断；32 MB 入队与按页数/每页空间预检、磁盘异常不重试；魔数识别与扩展名、非图片拒绝且清理；指数退避与可重试/不可重试分类；每页独立预算与退避中取消；额外图片请求头叠加与覆盖；Windows 计费位判定；防休眠幂等与降级 |
-| 阅读器逻辑 | `core/reader/ZoomMathTest.kt`、`SeekBarMathTest.kt`、`ReaderEntriesTest.kt`、`ProgressCoordinatorTest.kt`、`WindowGeometryTest.kt`、`ui/screens/reader/ReaderInteractionMathTest.kt` | 缩放焦点/边界/双击 200ms；进度条预览/吸附/pending/代次令牌；跨话条目/裁剪窗口/下一话预取/上一话纵向预加载与横向边界；亮度遮罩曲线与滑杆标签；滑动/滚动翻页 LTR/RTL 镜像；捏合锚点/平移/边界；目录过滤；进度合并/单飞/flush/错误回调；窗口坐标钳制 |
-| UI 自动化 | `ui/UiSmokeTest.kt` | Compose Desktop offscreen `runComposeUiTest`：芯片选择语义、禁用按钮不触发、确认弹窗确认/取消、Esc 关闭确认弹窗、连续点击计数 |
+| 阅读器逻辑 | `core/reader/ZoomMathTest.kt`、`SeekBarMathTest.kt`、`ReaderEntriesTest.kt`、`ProgressCoordinatorTest.kt`、`WindowGeometryTest.kt`、`ui/screens/reader/ReaderInteractionMathTest.kt` | 缩放焦点/边界/双击 200ms；进度条预览/吸附/pending/代次令牌；跨话条目/裁剪窗口/下一话预取/上一话纵向预加载与横向边界；亮度遮罩曲线与滑杆标签；滑动/滚动翻页 LTR/RTL 镜像；捏合锚点/平移/边界；目录过滤；进度合并/单飞/flush/错误回调；窗口坐标钳制、多屏/负坐标/工作区选择、恢复几何、动态最小尺寸、浮动边界与全屏→最大化状态机 |
+| UI 自动化 | `ui/UiSmokeTest.kt` | Compose Desktop offscreen `runComposeUiTest`：芯片选择语义、禁用按钮不触发、确认弹窗确认/取消、Esc 关闭确认弹窗、连续点击计数、最小字号可读性、图标/文字按钮启用与点击、`ScrollableColumn` 滚动容器渲染、空态按钮点击 |
 | 线上冒烟 | `live/OfficialSourcesLiveSmokeTest.kt` | 默认跳过；`BAIMIAO_LIVE_SMOKE=1` 时访问真实咚漫/MangaDex，取榜单/最新/章节/首图并校验图片可访问 |
 
 ## 预览源码集测试（`src/previewTest/kotlin/com/baimiao/desktop/preview/`，仅 `-Pbaimiao.edition=preview` 编译）
@@ -66,7 +66,7 @@ CI 还会运行脚本校验 `dist/SHA256SUMS.txt` 与实际文件一致，并尽
 ## 未自动化 / 手工验证建议
 
 - Windows 10/11 实机安装正式版与预览版 MSI/EXE、开始菜单快捷方式、两版本并存/独立升级（`upgradeUuid` 独立）。
-- 多显示器不同 DPI 下的窗口位置/大小恢复与最小窗口 960×640 布局走查。
+- 多显示器不同 DPI 下的窗口位置/大小恢复、任务栏工作区扣除、窄屏（如 1366×768 @150%）缩放与最小窗口 860×560 布局走查；主页面/浮层 `F11` 全屏切换与浮层右下角“退出全屏”、最大化返回路径。
 - 真实咚漫 / MangaDex / 预览源网络下的首屏、搜索、阅读与下载；`live-smoke.yml` 仅覆盖两个官方源，预览源受第三方站点变化影响不做定时线上断言。
 - Windows 真实计费网络切换（Wi-Fi 设为按流量计费 / 蜂窝热点）下仅 Wi-Fi 下载阻塞与恢复；托盘图标、关窗隐藏、后台完成/失败通知、托盘退出。
 - 托盘不可用/无头环境安全退出路径。

@@ -5,7 +5,7 @@ import com.baimiao.desktop.data.db.BookshelfItem
 import com.baimiao.desktop.data.db.ReadingHistorySummary
 
 internal const val HOME_PAGE_LIMIT = 20
-internal const val HOME_LATEST_LIMIT = 9
+internal const val HOME_LATEST_LIMIT = 12
 internal const val HOME_POPULAR_LIMIT = 12
 internal const val DEMO_SOURCE_ID = "demo"
 
@@ -37,7 +37,7 @@ internal fun compactChapterTitle(text: String?): String = text.orEmpty().filterN
 
 /**
  * 候选 = latest + popular 按 sourceId:id 去重，第一个为 featured；
- * latestItems = latest 去重后剔除 featured 取前 9；
+ * latestItems = latest 去重后剔除 featured 取前 12；
  * popularItems = popular 去重后剔除 featured 取前 12。
  */
 internal fun buildHomeCatalog(latest: List<Comic>, popular: List<Comic>): HomeCatalog {

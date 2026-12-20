@@ -112,8 +112,8 @@ data class AppSettings(
     }
 
     companion object {
-        const val MIN_WINDOW_WIDTH = 960
-        const val MIN_WINDOW_HEIGHT = 640
+        const val MIN_WINDOW_WIDTH = 860
+        const val MIN_WINDOW_HEIGHT = 560
         const val MIN_CHAPTER_PAGE_SIZE = 5
         const val MAX_CHAPTER_PAGE_SIZE = 20
         const val RELEASE_SOURCE_IDS = "dongman"

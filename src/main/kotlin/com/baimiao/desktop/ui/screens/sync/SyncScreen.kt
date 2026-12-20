@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -57,7 +59,6 @@ import com.baimiao.desktop.ui.components.Hairline
 import com.baimiao.desktop.ui.components.InlineLoading
 import com.baimiao.desktop.ui.components.InlineNotice
 import com.baimiao.desktop.ui.components.NoticeTone
-import com.baimiao.desktop.ui.screens.settings.SettingActionBlock
 import com.baimiao.desktop.ui.screens.settings.SettingsSection
 import com.baimiao.desktop.ui.screens.settings.SettingsSubpage
 import com.baimiao.desktop.ui.screens.settings.SettingsTag
@@ -81,54 +82,51 @@ internal object SyncStrings {
     const val scopeTitle = "同步范围"
     const val scopeTag = "v1 · 手动同步"
     const val scopeBody =
-        "同步：书架、浏览/阅读历史、章节阅读进度；不同步：搜索记录、应用设置、离线下载、图片缓存、成人内容确认；WebDAV 配置与密码仅保存在本机。"
+        "同步书架、历史与阅读进度；不含搜索记录、设置、离线下载、图片缓存、成人内容确认与 WebDAV 凭据。"
     const val v1Body =
-        "v1 不做删除传播：本机删除不会同步到云端，云端旧记录可能被重新导入；不使用 ETag/并发锁，多设备同时操作时后写者会整份覆盖先写者。"
+        "v1 不做删除传播：本机删除不会同步到云端，云端旧记录可能被重新导入；无并发锁，多设备同时操作时后写者整份覆盖先写者。"
 
     const val sectionConfig = "WebDAV 配置"
-    const val savedConfigHint = "已保存配置，后续同步无需重新输入密码"
+    const val savedConfigHint = "已保存配置，后续同步将直接使用本机凭据"
     const val addressLabel = "WebDAV 地址"
     const val addressPlaceholder = "https://dav.example.com/remote.php/dav/files/用户名/"
     const val usernameLabel = "用户名"
     const val usernamePlaceholder = "WebDAV 用户名"
     const val passwordLabel = "密码 / 应用密码"
     const val passwordPlaceholder = "密码或应用密码"
-    const val passwordHint = "仅保存在本机凭据存储中，不会写入同步包、备份、日志或错误提示。"
+    const val passwordHint = "仅保存在本机凭据存储，不写入同步包、备份或日志。"
     const val remoteDirLabel = "远程目录"
     const val remoteDirPlaceholder = "Baimiao"
     const val fileNameLabel = "文件名"
     const val fileNamePlaceholder = "baimiao-sync.json"
-    const val configHint =
-        "保存后后续同步、上传与下载直接使用本机已保存的凭据，不再询问密码。测试连接只验证地址、账号与权限，不会创建远程目录或保存配置。"
     const val saveConfig = "保存配置"
     const val testConnection = "测试连接"
 
     const val sectionSync = "同步操作"
-    const val syncDesc =
-        "双向同步：下载云端同步包并与本机合并，再把合并结果整份上传云端。上传云端：用本机数据整份覆盖云端同步文件（需确认，云端独有记录会被删除）。下载合并：下载云端并与本机合并，不上传也不修改云端。"
     const val bidirectional = "双向同步"
+    const val bidirectionalDesc = "下载合并后上传云端"
     const val uploadCloud = "上传云端"
+    const val uploadCloudDesc = "用本机数据整份覆盖云端"
     const val downloadMerge = "下载合并"
+    const val downloadMergeDesc = "仅下载云端并与本机合并"
 
     const val sectionMore = "更多操作"
-    const val moreDesc =
-        "以下导入导出使用 baimiao-sync v1 同步包格式，只包含书架、历史与阅读进度，不包含搜索记录、设置、下载、缓存或 WebDAV 凭据。"
 
     const val exportTitle = "导出当前同步数据"
-    const val exportDesc = "将当前本机同步数据（书架、历史、阅读进度）导出为 JSON 同步包，默认保存到本地备份目录。"
+    const val exportDesc = "将书架、历史与阅读进度导出为 JSON 同步包。"
     const val exportAction = "导出备份"
     const val exportDialogTitle = "导出白描同步数据"
 
     const val importMergeTitle = "导入并合并到本机"
-    const val importMergeDesc = "选择同步包文件并与本机数据按更新时间合并（较新者胜出）；不修改云端，文件无效时不改动本地数据。"
+    const val importMergeDesc = "按更新时间合并（较新者胜出），不修改云端；文件无效时不改动本地数据。"
     const val importMergeAction = "导入合并"
 
     const val overwriteImportTitle = "按文件覆盖本机同步数据"
-    const val overwriteImportDesc = "选择同步包文件，确认后先写入本地恢复快照，再清空并导入三表；不影响搜索记录、设置、下载、缓存与云端文件。"
+    const val overwriteImportDesc = "先写入本地恢复快照，再清空并导入；不影响设置、下载、缓存与云端文件。"
     const val overwriteImportAction = "覆盖导入"
 
     const val clearLocalTitle = "清空本机同步数据"
-    const val clearLocalDesc = "只清空本机书架、历史与阅读进度，不影响搜索记录、设置、离线下载、缓存和云端文件。点击后需再次确认。"
+    const val clearLocalDesc = "只清空本机书架、历史与阅读进度，不影响设置、下载、缓存或云端文件。"
     const val clearLocalAction = "清空本地同步数据"
     const val importDialogTitle = "选择白描同步数据"
 
@@ -544,7 +542,7 @@ fun SyncScreen(
         title = SyncStrings.title,
         onBack = { if (busy == null) onBack() },
         modifier = modifier.testTag("sync_screen"),
-        maxWidth = 900.dp,
+        maxWidth = 960.dp,
         overlay = {
             Column(
                 modifier = Modifier
@@ -634,21 +632,21 @@ fun SyncScreen(
             }
         },
     ) {
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
+        val cardShape = RoundedCornerShape(6.dp)
 
-        val cardShape = RoundedCornerShape(4.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(cardShape)
                 .background(colors.paperRaised)
                 .border(0.6.dp, colors.rule, cardShape)
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = SyncStrings.scopeTitle,
-                    style = BaimiaoType.titleSmall,
+                    style = BaimiaoType.titleMedium,
                     color = colors.ink,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
@@ -657,10 +655,10 @@ fun SyncScreen(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = SyncStrings.scopeBody,
-                style = BaimiaoType.bodyMedium,
+                style = BaimiaoType.bodySmall,
                 color = colors.inkMuted,
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = SyncStrings.v1Body,
                 style = BaimiaoType.bodySmall,
@@ -696,31 +694,37 @@ fun SyncScreen(
                     fieldModifier = Modifier.testTag("sync_server_url"),
                 )
                 Spacer(Modifier.height(12.dp))
-                SyncTextField(
-                    label = SyncStrings.usernameLabel,
-                    value = username,
-                    onValueChange = { username = it },
-                    placeholder = SyncStrings.usernamePlaceholder,
-                    enabled = fieldsEnabled,
-                    fieldModifier = Modifier.testTag("sync_username"),
-                )
-                Spacer(Modifier.height(12.dp))
-                SyncTextField(
-                    label = SyncStrings.passwordLabel,
-                    value = password,
-                    onValueChange = { password = it },
-                    placeholder = SyncStrings.passwordPlaceholder,
-                    enabled = fieldsEnabled,
-                    isPassword = true,
-                    fieldModifier = Modifier.testTag("sync_password"),
-                )
-                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SyncTextField(
+                        label = SyncStrings.usernameLabel,
+                        value = username,
+                        onValueChange = { username = it },
+                        placeholder = SyncStrings.usernamePlaceholder,
+                        enabled = fieldsEnabled,
+                        modifier = Modifier.weight(1f),
+                        fieldModifier = Modifier.testTag("sync_username"),
+                    )
+                    SyncTextField(
+                        label = SyncStrings.passwordLabel,
+                        value = password,
+                        onValueChange = { password = it },
+                        placeholder = SyncStrings.passwordPlaceholder,
+                        enabled = fieldsEnabled,
+                        isPassword = true,
+                        modifier = Modifier.weight(1f),
+                        fieldModifier = Modifier.testTag("sync_password"),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = SyncStrings.passwordHint,
-                    style = BaimiaoType.labelSmall,
-                    color = colors.inkFaint,
+                    style = BaimiaoType.labelMedium,
+                    color = colors.inkMuted,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -764,12 +768,6 @@ fun SyncScreen(
                         modifier = Modifier.testTag("sync_test_connection"),
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = SyncStrings.configHint,
-                    style = BaimiaoType.bodySmall,
-                    color = colors.inkMuted,
-                )
             }
         }
 
@@ -781,41 +779,40 @@ fun SyncScreen(
                     .clip(cardShape)
                     .background(colors.paperRaised)
                     .border(0.6.dp, colors.rule, cardShape)
-                    .padding(16.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
-                Text(
-                    text = SyncStrings.syncDesc,
-                    style = BaimiaoType.bodySmall,
-                    color = colors.inkMuted,
-                )
-                Spacer(Modifier.height(12.dp))
-                WrapRow(spacing = 10.dp) {
-                    BaimiaoButton(
-                        text = SyncStrings.bidirectional,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    SyncOperationButton(
+                        label = SyncStrings.bidirectional,
+                        caption = SyncStrings.bidirectionalDesc,
                         onClick = { runBidirectionalSync() },
                         enabled = busy == null,
+                        modifier = Modifier.weight(1f),
                         primary = true,
-                        leadingIcon = Icons.Outlined.Refresh,
-                        minHeight = 40.dp,
-                        modifier = Modifier.testTag("sync_bidirectional"),
+                        icon = Icons.Outlined.Refresh,
+                        tag = "sync_bidirectional",
                     )
-                    BaimiaoButton(
-                        text = SyncStrings.uploadCloud,
+                    SyncOperationButton(
+                        label = SyncStrings.uploadCloud,
+                        caption = SyncStrings.uploadCloudDesc,
                         onClick = { requestUploadCloud() },
                         enabled = busy == null,
-                        primary = false,
+                        modifier = Modifier.weight(1f),
                         danger = true,
-                        minHeight = 40.dp,
-                        modifier = Modifier.testTag("sync_upload_cloud"),
+                        tag = "sync_upload_cloud",
                     )
-                    BaimiaoButton(
-                        text = SyncStrings.downloadMerge,
+                    SyncOperationButton(
+                        label = SyncStrings.downloadMerge,
+                        caption = SyncStrings.downloadMergeDesc,
                         onClick = { runDownloadMerge() },
                         enabled = busy == null,
-                        primary = false,
-                        leadingIcon = Icons.Outlined.Download,
-                        minHeight = 40.dp,
-                        modifier = Modifier.testTag("sync_download_merge"),
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Outlined.Download,
+                        tag = "sync_download_merge",
                     )
                 }
             }
@@ -828,16 +825,9 @@ fun SyncScreen(
                     .padding(top = 4.dp)
                     .clip(cardShape)
                     .background(colors.paperRaised)
-                    .border(0.6.dp, colors.rule, cardShape)
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .border(0.6.dp, colors.rule, cardShape),
             ) {
-                Text(
-                    text = SyncStrings.moreDesc,
-                    style = BaimiaoType.bodySmall,
-                    color = colors.inkMuted,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-                SettingActionBlock(
+                SyncActionRow(
                     title = SyncStrings.exportTitle,
                     description = SyncStrings.exportDesc,
                 ) {
@@ -847,12 +837,12 @@ fun SyncScreen(
                         enabled = busy == null,
                         primary = false,
                         leadingIcon = Icons.Outlined.Save,
-                        minHeight = 40.dp,
+                        minHeight = 38.dp,
                         modifier = Modifier.testTag("sync_export"),
                     )
                 }
                 Hairline()
-                SettingActionBlock(
+                SyncActionRow(
                     title = SyncStrings.importMergeTitle,
                     description = SyncStrings.importMergeDesc,
                 ) {
@@ -862,12 +852,12 @@ fun SyncScreen(
                         enabled = busy == null,
                         primary = false,
                         leadingIcon = Icons.Outlined.FolderOpen,
-                        minHeight = 40.dp,
+                        minHeight = 38.dp,
                         modifier = Modifier.testTag("sync_import_merge"),
                     )
                 }
                 Hairline()
-                SettingActionBlock(
+                SyncActionRow(
                     title = SyncStrings.overwriteImportTitle,
                     description = SyncStrings.overwriteImportDesc,
                 ) {
@@ -877,12 +867,12 @@ fun SyncScreen(
                         enabled = busy == null,
                         primary = false,
                         leadingIcon = Icons.Outlined.FolderOpen,
-                        minHeight = 40.dp,
+                        minHeight = 38.dp,
                         modifier = Modifier.testTag("sync_import_overwrite"),
                     )
                 }
                 Hairline()
-                SettingActionBlock(
+                SyncActionRow(
                     title = SyncStrings.clearLocalTitle,
                     description = SyncStrings.clearLocalDesc,
                 ) {
@@ -893,7 +883,7 @@ fun SyncScreen(
                         primary = false,
                         danger = true,
                         leadingIcon = Icons.Outlined.Delete,
-                        minHeight = 40.dp,
+                        minHeight = 38.dp,
                         modifier = Modifier.testTag("sync_clear_local"),
                     )
                 }
@@ -901,6 +891,70 @@ fun SyncScreen(
         }
 
         Spacer(Modifier.height(84.dp))
+    }
+}
+
+@Composable
+private fun SyncOperationButton(
+    label: String,
+    caption: String,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    tag: String,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    danger: Boolean = false,
+    icon: ImageVector? = null,
+) {
+    val colors = BaimiaoTheme.colors
+    Column(modifier) {
+        BaimiaoButton(
+            text = label,
+            onClick = onClick,
+            enabled = enabled,
+            primary = primary,
+            danger = danger,
+            leadingIcon = icon,
+            minHeight = 40.dp,
+            modifier = Modifier.fillMaxWidth().testTag(tag),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = caption,
+            style = BaimiaoType.bodySmall,
+            color = colors.inkMuted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SyncActionRow(
+    title: String,
+    description: String,
+    action: @Composable () -> Unit,
+) {
+    val colors = BaimiaoTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = BaimiaoType.bodyLarge,
+                color = colors.ink,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = description,
+                style = BaimiaoType.bodySmall,
+                color = colors.inkMuted,
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        action()
     }
 }
 
@@ -952,7 +1006,7 @@ private fun SyncTextField(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 40.dp)
                         .clip(shape)
                         .background(if (enabled) colors.paperRaised else colors.paper)
                         .border(

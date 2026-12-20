@@ -5,9 +5,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -48,6 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -66,7 +72,6 @@ import com.baimiao.desktop.data.db.BookshelfSort
 import com.baimiao.desktop.ui.components.BaimiaoButton
 import com.baimiao.desktop.ui.components.BaimiaoChoiceChip
 import com.baimiao.desktop.ui.components.BaimiaoConfirmDialog
-import com.baimiao.desktop.ui.components.BaimiaoTextButton
 import com.baimiao.desktop.ui.components.EmptyState
 import com.baimiao.desktop.ui.components.ErrorState
 import com.baimiao.desktop.ui.components.Hairline
@@ -75,6 +80,11 @@ import com.baimiao.desktop.ui.components.InlineNotice
 import com.baimiao.desktop.ui.components.LocalImageLoader
 import com.baimiao.desktop.ui.components.MangaCover
 import com.baimiao.desktop.ui.components.NoticeTone
+import com.baimiao.desktop.ui.screens.common.DesktopContentMaxWidth
+import com.baimiao.desktop.ui.screens.common.DesktopGridColumns
+import com.baimiao.desktop.ui.screens.common.DesktopGridGap
+import com.baimiao.desktop.ui.screens.common.DesktopGridRowGap
+import com.baimiao.desktop.ui.screens.common.desktopPagePadding
 import com.baimiao.desktop.ui.theme.BaimiaoTheme
 import com.baimiao.desktop.ui.theme.BaimiaoType
 import kotlinx.coroutines.CancellationException
@@ -84,17 +94,13 @@ import kotlinx.coroutines.yield
 
 private object BookshelfStrings {
     const val title = "书架"
-    const val subtitle = "收藏的作品与阅读进度都在这里。"
     const val loading = "正在整理书架…"
     const val refreshingList = "正在整理书架…"
     const val multiSelect = "多选"
     const val checkUpdates = "检查更新"
     const val cancel = "取消"
     const val remove = "移除"
-    const val removingHint = "正在移出所选作品，请稍候…"
     const val removingShort = "正在移除"
-    const val selectionHintEmpty = "点击作品卡片进行选择"
-    const val selectionHintSome = "再次点击卡片可取消选择"
     const val sortLabel = "排序"
     const val retry = "重试"
     const val removeDialogBody = "将所选作品移出书架，阅读记录与已下载内容会保留。"
@@ -120,6 +126,7 @@ private object BookshelfStrings {
     fun removeFailed(detail: String) = "移出书架失败：$detail"
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BookshelfScreen(
     container: AppContainer,
@@ -381,65 +388,54 @@ fun BookshelfScreen(
     }
 
     CompositionLocalProvider(LocalImageLoader provides container.imageLoader) {
-        Box(modifier.fillMaxSize().background(colors.paper)) {
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxSize()
+                .background(colors.paper)
+                .testTag("bookshelf_screen"),
+        ) {
+            val pagePadding = desktopPagePadding(maxWidth)
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .widthIn(max = 1180.dp)
+                    .widthIn(max = DesktopContentMaxWidth)
                     .fillMaxWidth()
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .padding(horizontal = pagePadding),
             ) {
+                // 页头：标题（选择模式显示已选数量）与操作按钮
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        if (selectionMode) {
-                            Text(
-                                text = BookshelfStrings.selectedTitle(selectedKeys.size),
-                                style = BaimiaoType.displaySmall,
-                                color = colors.ink,
-                                modifier = Modifier.semantics { heading() },
-                            )
-                            Text(
-                                text = when {
-                                    removing -> BookshelfStrings.removingHint
-                                    selectedKeys.isEmpty() -> BookshelfStrings.selectionHintEmpty
-                                    else -> BookshelfStrings.selectionHintSome
-                                },
-                                style = BaimiaoType.bodySmall,
-                                color = colors.inkMuted,
-                            )
-                        } else {
-                            Text(
-                                text = BookshelfStrings.title,
-                                style = BaimiaoType.displaySmall,
-                                color = colors.ink,
-                                modifier = Modifier.semantics { heading() },
-                            )
-                            Text(
-                                text = BookshelfStrings.subtitle,
-                                style = BaimiaoType.bodySmall,
-                                color = colors.inkMuted,
-                            )
-                        }
-                    }
+                    Text(
+                        text = if (selectionMode) BookshelfStrings.selectedTitle(selectedKeys.size) else BookshelfStrings.title,
+                        style = BaimiaoType.headlineMedium,
+                        color = colors.ink,
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     if (selectionMode) {
                         if (removing) {
                             InlineLoading(text = BookshelfStrings.removingShort)
                             Spacer(Modifier.width(8.dp))
                         }
-                        BaimiaoTextButton(
+                        BaimiaoButton(
                             text = BookshelfStrings.cancel,
                             onClick = { exitSelectionMode() },
+                            primary = false,
                             enabled = !removing,
+                            minHeight = 38.dp,
                         )
-                        Spacer(Modifier.width(4.dp))
-                        BaimiaoTextButton(
+                        Spacer(Modifier.width(8.dp))
+                        BaimiaoButton(
                             text = BookshelfStrings.remove,
                             onClick = { if (!removing && selectedKeys.isNotEmpty()) showRemoveDialog = true },
-                            color = colors.seal,
+                            danger = true,
                             enabled = !removing && selectedKeys.isNotEmpty(),
+                            minHeight = 38.dp,
+                            modifier = Modifier.testTag("bookshelf_remove_selected"),
                         )
                     } else if (checking) {
                         Text(
@@ -457,11 +453,14 @@ fun BookshelfScreen(
                         )
                     } else {
                         if (items.isNotEmpty()) {
-                            BaimiaoTextButton(
+                            BaimiaoButton(
                                 text = BookshelfStrings.multiSelect,
                                 onClick = { enterSelectionMode() },
+                                primary = false,
+                                minHeight = 38.dp,
+                                modifier = Modifier.testTag("bookshelf_multiselect"),
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(8.dp))
                         }
                         BaimiaoButton(
                             text = BookshelfStrings.checkUpdates,
@@ -470,38 +469,40 @@ fun BookshelfScreen(
                             primary = false,
                             leadingIcon = Icons.Outlined.Refresh,
                             minHeight = 38.dp,
+                            modifier = Modifier.testTag("bookshelf_check_updates"),
                         )
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 28.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                // 工具条：状态筛选 + 排序；窄窗自动换行
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         BookshelfFilter.entries.forEach { entry ->
                             FilterTab(
                                 text = filterLabel(entry),
                                 selected = filter == entry,
                                 onClick = { changeFilter(entry) },
+                                modifier = Modifier.testTag("bookshelf_filter_${entry.name}"),
                             )
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = BookshelfStrings.sortLabel,
-                            style = BaimiaoType.labelSmall,
-                            color = colors.inkFaint,
+                            style = BaimiaoType.labelMedium,
+                            color = colors.inkMuted,
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(8.dp))
                         BookshelfSort.entries.forEachIndexed { index, entry ->
                             BaimiaoChoiceChip(
                                 text = sortLabel(entry),
                                 selected = sort == entry,
                                 onClick = { changeSort(entry) },
+                                modifier = Modifier.testTag("bookshelf_sort_${entry.name}"),
                             )
                             if (index != BookshelfSort.entries.lastIndex) {
                                 Spacer(Modifier.width(6.dp))
@@ -509,15 +510,14 @@ fun BookshelfScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                Hairline(Modifier.padding(horizontal = 28.dp))
+                Hairline()
 
                 val currentError = loadError
                 val notice = checkNotice
                 if (notice != null) {
                     InlineNotice(
                         message = notice,
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(vertical = 6.dp),
                         actionText = BookshelfStrings.retry,
                         onAction = { startUpdateCheck() },
                         tone = NoticeTone.ERROR,
@@ -526,7 +526,7 @@ fun BookshelfScreen(
                 if (currentError != null && items.isNotEmpty()) {
                     InlineNotice(
                         message = currentError,
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(vertical = 6.dp),
                         actionText = BookshelfStrings.retry,
                         onAction = { reloadTick += 1 },
                         tone = NoticeTone.ERROR,
@@ -535,7 +535,7 @@ fun BookshelfScreen(
                 if (loading && items.isNotEmpty()) {
                     InlineLoading(
                         text = BookshelfStrings.refreshingList,
-                        modifier = Modifier.padding(horizontal = 28.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(vertical = 6.dp),
                     )
                 }
 
@@ -575,12 +575,12 @@ fun BookshelfScreen(
                         }
                         else -> {
                             LazyVerticalGrid(
-                                columns = GridCells.Adaptive(minSize = 148.dp),
+                                columns = DesktopGridColumns,
                                 state = gridState,
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 32.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(20.dp),
+                                modifier = Modifier.fillMaxSize().testTag("bookshelf_grid"),
+                                contentPadding = PaddingValues(top = 14.dp, bottom = 32.dp),
+                                horizontalArrangement = Arrangement.spacedBy(DesktopGridGap),
+                                verticalArrangement = Arrangement.spacedBy(DesktopGridRowGap),
                             ) {
                                 items(items, key = { it.comic.sourceId + ":" + it.comic.id }) { item ->
                                     val key = item.comic.key
@@ -638,16 +638,19 @@ private fun FilterTab(
     val colors = BaimiaoTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(3.dp)
+    val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(4.dp)
     Column(
         modifier = modifier
-            .heightIn(min = 44.dp)
+            .heightIn(min = 40.dp)
             .clip(shape)
+            .background(if (hovered && !selected) colors.paperRaised else Color.Transparent)
             .border(
                 width = if (focused) 2.dp else 0.dp,
                 color = if (focused) colors.indigo else Color.Transparent,
                 shape = shape,
             )
+            .pointerHoverIcon(PointerIcon.Hand)
             .selectable(
                 selected = selected,
                 interactionSource = interaction,
@@ -656,7 +659,7 @@ private fun FilterTab(
                 role = Role.Tab,
                 onClick = onClick,
             )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -698,11 +701,11 @@ private fun BookshelfCard(
         ""
     }
     val meta = when {
-        hasHistory -> "读到 ${chapterText.take(18)}…"
+        hasHistory -> "读到 $chapterText"
         item.hasProgress -> "进度已保留"
         else -> comic.author?.trim()?.takeIf { it.isNotEmpty() }?.let { "尚未开始 · $it" } ?: "尚未开始"
     }
-    val actionText = if (canContinue) "继续 ›" else "开始读 ›"
+    val actionText = if (canContinue) "继续阅读" else "开始阅读"
     val pageText = if (history != null && history.pageCount > 0) {
         Formatters.pageLabel(history.pageIndex, history.pageCount)
     } else {
@@ -725,7 +728,8 @@ private fun BookshelfCard(
 
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(4.dp)
+    val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(6.dp)
     val interactionModifier = if (selectionMode) {
         Modifier.toggleable(
             value = selected,
@@ -745,31 +749,41 @@ private fun BookshelfCard(
             onClick = onClick,
         )
     }
+    val background = when {
+        selected -> colors.indigoSoft
+        hovered && enabled -> colors.paperRaised
+        else -> Color.Transparent
+    }
+    val borderColor = when {
+        focused && enabled -> colors.seal
+        selected -> colors.seal
+        hovered && enabled -> colors.rule
+        else -> Color.Transparent
+    }
+    val borderWidth = if ((focused && enabled) || selected) 1.6.dp else 0.8.dp
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .border(
-                width = if (focused && enabled) 2.dp else 0.dp,
-                color = if (focused && enabled) colors.seal else Color.Transparent,
-                shape = shape,
-            )
+            .background(background)
+            .border(borderWidth, borderColor, shape)
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .then(interactionModifier)
-            .padding(4.dp)
+            .padding(6.dp)
             .semantics { contentDescription = description },
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(3.dp)),
+                .clip(RoundedCornerShape(4.dp)),
         ) {
             MangaCover(
                 title = title,
                 coverUrl = comic.coverUrl,
                 modifier = Modifier.fillMaxSize(),
-                cornerRadius = 3.dp,
+                cornerRadius = 4.dp,
                 contentDescription = "《$title》封面",
             )
             if (history != null && history.pageCount > 0) {
@@ -778,14 +792,14 @@ private fun BookshelfCard(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(2.dp)
+                        .height(3.dp)
                         .background(colors.scrim.copy(alpha = 0.35f)),
                 ) {
                     if (fraction > 0f) {
                         Box(
                             Modifier
                                 .fillMaxWidth(fraction)
-                                .height(2.dp)
+                                .height(3.dp)
                                 .background(colors.seal),
                         )
                     }
@@ -822,38 +836,37 @@ private fun BookshelfCard(
             color = colors.ink,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.heightIn(min = 40.dp),
         )
         Spacer(Modifier.height(2.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = meta,
-                style = BaimiaoType.labelSmall,
-                color = colors.inkFaint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (selectionMode) {
-                Spacer(Modifier.width(4.dp))
+        Text(
+            text = meta,
+            style = BaimiaoType.labelMedium,
+            color = colors.inkFaint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        if (selectionMode) {
+            Box(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
                 Text(
                     text = if (selected) "已选" else "未选",
-                    style = BaimiaoType.labelSmall,
+                    style = BaimiaoType.labelMedium,
                     color = if (selected) colors.seal else colors.inkFaint,
                     maxLines = 1,
                 )
-                Spacer(Modifier.height(34.dp))
-            } else {
-                Spacer(Modifier.width(4.dp))
-                CardActionLink(
-                    text = actionText,
-                    description = if (canContinue) "继续阅读《$title》" else "开始阅读《$title》",
-                    enabled = enabled,
-                    onClick = onActionClick,
-                )
             }
+        } else {
+            CardActionLink(
+                text = actionText,
+                description = if (canContinue) "继续阅读《$title》" else "开始阅读《$title》",
+                enabled = enabled,
+                onClick = onActionClick,
+                modifier = Modifier.heightIn(min = 32.dp),
+            )
         }
     }
 }
@@ -892,24 +905,27 @@ private fun CardActionLink(
     val colors = BaimiaoTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(3.dp)
+    val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(4.dp)
     Box(
         modifier = modifier
-            .heightIn(min = 34.dp)
             .clip(shape)
+            .background(if (hovered && enabled) colors.indigoSoft else Color.Transparent)
             .border(
                 width = if (focused) 2.dp else 0.dp,
                 color = if (focused) colors.seal else Color.Transparent,
                 shape = shape,
             )
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
+                onClickLabel = description,
                 onClick = onClick,
             )
-            .padding(horizontal = 4.dp, vertical = 6.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {

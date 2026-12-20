@@ -23,10 +23,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +52,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -80,6 +83,13 @@ import com.baimiao.desktop.ui.components.LocalImageLoader
 import com.baimiao.desktop.ui.components.MangaCover
 import com.baimiao.desktop.ui.components.NoticeTone
 import com.baimiao.desktop.ui.components.SectionTitle
+import com.baimiao.desktop.ui.screens.common.DesktopComicCard
+import com.baimiao.desktop.ui.screens.common.DesktopContentMaxWidth
+import com.baimiao.desktop.ui.screens.common.DesktopGridColumns
+import com.baimiao.desktop.ui.screens.common.DesktopGridGap
+import com.baimiao.desktop.ui.screens.common.DesktopGridRowGap
+import com.baimiao.desktop.ui.screens.common.DesktopSkeletonCard
+import com.baimiao.desktop.ui.screens.common.desktopPagePadding
 import com.baimiao.desktop.ui.theme.BaimiaoTheme
 import com.baimiao.desktop.ui.theme.BaimiaoType
 import kotlinx.coroutines.CancellationException
@@ -92,9 +102,11 @@ import java.util.Locale
 private val HeroIndigo = Color(0xFF263A57)
 private val HeroCream = Color(0xFFF6F2E8)
 
+/** 首页“书架更新”最多展示两行（6 列时 12 本），更多作品通过“全部”进入书架查看。 */
+private const val HOME_UPDATES_PREVIEW_LIMIT = 12
+
 private object HomeStrings {
     const val PAGE_TITLE = "首页"
-    const val SUBTITLE_SUFFIX = "今天读点什么"
     const val SEARCH = "搜索漫画"
     const val REFRESH = "刷新首页"
     const val REFRESHING = "刷新中…"
@@ -120,7 +132,6 @@ private object HomeStrings {
     const val UNTITLED_COMIC = "未命名作品"
     const val UNTITLED_CHAPTER = "无标题章节"
 
-    fun dateSubtitle(date: String) = "$date · $SUBTITLE_SUFFIX"
     fun sourceTag(name: String) = "来源 · $name"
     fun updatedTo(latest: String) = "更新至$latest"
     fun continueAction(title: String) = "继续阅读《$title》"
@@ -212,7 +223,8 @@ private fun applyHomeOutcome(current: HomeUiState, outcome: HomeLoadOutcome): Ho
 }
 
 /**
- * 首页：继续阅读/最近上架 Hero、书架更新、最近更新（或今夜上新）三列网格与热门作品（或值得再读）横栏。
+ * 首页：继续阅读/最近上架 Hero、书架更新、最近更新（或今夜上新）与热门作品（或值得再读）。
+ * 桌面端使用自适应列数的懒加载网格（1240 窗口约 6 列，宽屏 8–9 列），Hero 与分区标题占满整行。
  *
  * - 以 settings.defaultSource 为来源；切换来源时清空旧目录并显示骨架；
  * - 刷新时先清来源瞬时缓存、保留旧内容，成功后整体替换，失败保留旧内容并在顶部给出重试；
@@ -245,8 +257,8 @@ fun HomeScreen(
     var refreshTick by remember { mutableIntStateOf(0) }
     var loadedSourceId by remember { mutableStateOf<String?>(null) }
     var requestGeneration by remember { mutableIntStateOf(0) }
-    // 切源时重新创建列表状态回到顶部；同一来源刷新时保留滚动位置。
-    val listState = remember(sourceId) { LazyListState(0, 0) }
+    // 切源时重新创建网格状态回到顶部；同一来源刷新时保留滚动位置。
+    val gridState = remember(sourceId) { LazyGridState(0, 0) }
 
     LaunchedEffect(sourceId, refreshTick) {
         requestGeneration += 1
@@ -314,13 +326,20 @@ fun HomeScreen(
     }
 
     CompositionLocalProvider(LocalImageLoader provides container.imageLoader) {
-        Box(modifier.fillMaxSize().background(colors.paper)) {
+        BoxWithConstraints(
+            modifier = modifier
+                .fillMaxSize()
+                .background(colors.paper)
+                .testTag("home_screen"),
+        ) {
+            val pagePadding = desktopPagePadding(maxWidth)
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .widthIn(max = 1160.dp)
+                    .widthIn(max = DesktopContentMaxWidth)
                     .fillMaxWidth()
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .padding(horizontal = pagePadding),
             ) {
                 HomeHeader(
                     sourceName = sourceName,
@@ -361,7 +380,7 @@ fun HomeScreen(
                             state = current,
                             sourceId = sourceId,
                             sourceName = sourceName,
-                            listState = listState,
+                            gridState = gridState,
                             onOpenComic = onOpenComic,
                             onOpenReader = onOpenReader,
                             onGoBookshelf = onGoBookshelf,
@@ -391,8 +410,7 @@ private fun HomeHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 28.dp)
-            .padding(top = 18.dp, bottom = 13.dp),
+            .padding(top = 14.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -408,18 +426,18 @@ private fun HomeHeader(
                     maxLines = 1,
                     modifier = Modifier.semantics { heading() },
                 )
-            }
-            Spacer(Modifier.height(5.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(10.dp))
                 Text(
-                    text = HomeStrings.dateSubtitle(today),
+                    text = today,
                     style = BaimiaoType.bodySmall,
                     color = colors.inkMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                Spacer(Modifier.width(8.dp))
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 HomeTag(
                     text = HomeStrings.sourceTag(sourceName),
                     background = colors.indigoSoft,
@@ -435,26 +453,24 @@ private fun HomeHeader(
                 }
             }
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                if (refreshing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        color = colors.indigo,
-                        strokeWidth = 1.5.dp,
-                    )
-                }
+            if (refreshing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = colors.indigo,
+                    strokeWidth = 1.5.dp,
+                )
             }
             BaimiaoButton(
                 text = HomeStrings.SEARCH,
                 onClick = onSearch,
                 leadingIcon = Icons.Outlined.Search,
                 primary = false,
-                minHeight = 42.dp,
+                minHeight = 38.dp,
             )
             BaimiaoButton(
                 text = if (refreshing) HomeStrings.REFRESHING else HomeStrings.REFRESH,
@@ -462,7 +478,7 @@ private fun HomeHeader(
                 leadingIcon = Icons.Outlined.Refresh,
                 primary = false,
                 enabled = refreshEnabled,
-                minHeight = 42.dp,
+                minHeight = 38.dp,
             )
         }
     }
@@ -472,13 +488,13 @@ private fun HomeHeader(
 private fun HomeTag(text: String, background: Color, foreground: Color) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(3.dp))
             .background(background)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
         Text(
             text = text,
-            style = BaimiaoType.labelSmall,
+            style = BaimiaoType.labelMedium,
             color = foreground,
             maxLines = 1,
         )
@@ -490,7 +506,7 @@ private fun HomeFeedList(
     state: HomeUiState,
     sourceId: String,
     sourceName: String,
-    listState: LazyListState,
+    gridState: LazyGridState,
     onOpenComic: (Comic) -> Unit,
     onOpenReader: (sourceId: String, mangaId: String, chapterId: String) -> Unit,
     onGoBookshelf: () -> Unit,
@@ -498,21 +514,22 @@ private fun HomeFeedList(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val edge = 28.dp
-    LazyColumn(
-        modifier = modifier,
-        state = listState,
-        contentPadding = PaddingValues(top = 14.dp, bottom = 40.dp),
+    LazyVerticalGrid(
+        columns = DesktopGridColumns,
+        modifier = modifier.testTag("home_grid"),
+        state = gridState,
+        contentPadding = PaddingValues(top = 16.dp, bottom = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(DesktopGridGap),
+        verticalArrangement = Arrangement.spacedBy(DesktopGridRowGap),
     ) {
         val inlineError = state.error
         if (inlineError != null) {
-            item(key = "home-inline-error") {
+            item(key = "home-inline-error", span = { GridItemSpan(maxLineSpan) }) {
                 InlineNotice(
                     message = inlineError,
                     actionText = HomeStrings.RETRY,
                     onAction = onRetry,
                     tone = NoticeTone.ERROR,
-                    modifier = Modifier.padding(horizontal = edge).padding(bottom = 12.dp),
                 )
             }
         }
@@ -520,8 +537,7 @@ private fun HomeFeedList(
         val history = state.continueReading
         val featured = state.featured
         if (history != null || featured != null) {
-            item(key = "home-hero") {
-                val heroModifier = Modifier.padding(horizontal = edge)
+            item(key = "home-hero", span = { GridItemSpan(maxLineSpan) }) {
                 if (history != null) {
                     val comicTitle = history.comicTitle.ifBlank { HomeStrings.UNTITLED_COMIC }
                     val chapter = Formatters.chapterLabel(history.chapterTitle, history.chapterNumber)
@@ -547,7 +563,6 @@ private fun HomeFeedList(
                         onClickLabel = HomeStrings.continueAction(comicTitle),
                         description = HomeStrings.continueDescription(comicTitle, chapter, pageDetail),
                         onClick = { onOpenReader(history.sourceId, history.mangaId, history.chapterId) },
-                        modifier = heroModifier,
                     )
                 } else if (featured != null) {
                     val title = featured.title.ifBlank { HomeStrings.UNTITLED_COMIC }
@@ -564,85 +579,100 @@ private fun HomeFeedList(
                         onClickLabel = HomeStrings.openComicAction(title),
                         description = HomeStrings.pickDescription(title, meta),
                         onClick = { onOpenComic(featured) },
-                        modifier = heroModifier,
                     )
                 }
             }
         }
 
-        if (state.updates.isNotEmpty()) {
-            item(key = "home-updates-header") {
+        val updates = state.updates.take(HOME_UPDATES_PREVIEW_LIMIT)
+        if (updates.isNotEmpty()) {
+            item(key = "home-updates-header", span = { GridItemSpan(maxLineSpan) }) {
                 SectionTitle(
                     title = HomeStrings.UPDATES_TITLE,
                     actionText = HomeStrings.UPDATES_ACTION,
                     onAction = onGoBookshelf,
-                    modifier = Modifier.padding(horizontal = edge).padding(top = 22.dp),
                 )
             }
-            item(key = "home-updates-rail") {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 2.dp),
-                    contentPadding = PaddingValues(horizontal = edge),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    items(state.updates, key = { "update:${it.comic.sourceId}:${it.comic.id}" }) { update ->
-                        UpdateCard(
-                            update = update,
-                            sourceName = sourceName,
-                            onClick = {
-                                val readHistory = update.history
-                                if (readHistory != null) {
-                                    onOpenReader(update.comic.sourceId, update.comic.id, readHistory.chapterId)
-                                } else {
-                                    onOpenComic(update.comic)
-                                }
-                            },
-                        )
-                    }
-                }
+            items(
+                items = updates,
+                key = { "update:${it.comic.sourceId}:${it.comic.id}" },
+            ) { update ->
+                UpdateCard(
+                    update = update,
+                    sourceName = sourceName,
+                    onClick = {
+                        val readHistory = update.history
+                        if (readHistory != null) {
+                            onOpenReader(update.comic.sourceId, update.comic.id, readHistory.chapterId)
+                        } else {
+                            onOpenComic(update.comic)
+                        }
+                    },
+                )
             }
         }
 
         val catalogEmpty = state.catalog.isEmpty
         if (!catalogEmpty) {
             if (state.latestItems.isNotEmpty()) {
-                item(key = "home-section-latest") {
-                    LatestGridSection(
+                item(key = "home-section-latest", span = { GridItemSpan(maxLineSpan) }) {
+                    SectionTitle(
                         title = if (sourceId == DEMO_SOURCE_ID) {
                             HomeStrings.SECTION_LATEST_DEMO
                         } else {
                             HomeStrings.SECTION_LATEST
                         },
-                        comics = state.latestItems,
-                        sourceName = sourceName,
-                        onOpenComic = onOpenComic,
-                        modifier = Modifier.padding(top = 24.dp),
+                    )
+                }
+                items(
+                    items = state.latestItems,
+                    key = { "latest:${it.sourceId}:${it.id}" },
+                ) { comic ->
+                    val title = comic.title.ifBlank { HomeStrings.UNTITLED_COMIC }
+                    val meta = comicMeta(comic, sourceName)
+                    DesktopComicCard(
+                        title = title,
+                        coverUrl = comic.coverUrl,
+                        meta = meta,
+                        onClick = { onOpenComic(comic) },
+                        onClickLabel = HomeStrings.openComicAction(title),
+                        description = HomeStrings.cardDescription(title, meta),
                     )
                 }
             }
             if (state.popularItems.isNotEmpty()) {
-                item(key = "home-section-popular") {
-                    PopularRailSection(
+                item(key = "home-section-popular", span = { GridItemSpan(maxLineSpan) }) {
+                    SectionTitle(
                         title = if (sourceId == DEMO_SOURCE_ID) {
                             HomeStrings.SECTION_POPULAR_DEMO
                         } else {
                             HomeStrings.SECTION_POPULAR
                         },
-                        comics = state.popularItems,
-                        sourceName = sourceName,
-                        onOpenComic = onOpenComic,
-                        modifier = Modifier.padding(top = 24.dp),
+                    )
+                }
+                items(
+                    items = state.popularItems,
+                    key = { "popular:${it.sourceId}:${it.id}" },
+                ) { comic ->
+                    val title = comic.title.ifBlank { HomeStrings.UNTITLED_COMIC }
+                    val meta = comicMeta(comic, sourceName)
+                    DesktopComicCard(
+                        title = title,
+                        coverUrl = comic.coverUrl,
+                        meta = meta,
+                        onClick = { onOpenComic(comic) },
+                        onClickLabel = HomeStrings.openComicAction(title),
+                        description = HomeStrings.cardDescription(title, meta),
                     )
                 }
             }
         } else if (inlineError == null) {
-            item(key = "home-empty-catalog") {
+            item(key = "home-empty-catalog", span = { GridItemSpan(maxLineSpan) }) {
                 EmptyState(
                     title = HomeStrings.EMPTY_TITLE,
                     message = HomeStrings.EMPTY_MESSAGE,
                     actionText = HomeStrings.GO_DISCOVER,
                     onAction = onGoDiscover,
-                    modifier = Modifier.padding(top = 10.dp),
                 )
             }
         }
@@ -666,15 +696,16 @@ private fun HomeHero(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(5.dp)
+    val shape = RoundedCornerShape(6.dp)
     val contentColor = HeroCream
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 158.dp)
+            .heightIn(min = 120.dp)
             .clip(shape)
             .background(HeroIndigo)
             .border(2.dp, if (focused) HeroCream else Color.Transparent, shape)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -714,13 +745,13 @@ private fun HomeHero(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MangaCover(
                 title = coverTitle,
                 coverUrl = coverUrl,
-                modifier = Modifier.width(84.dp).aspectRatio(2f / 3f),
+                modifier = Modifier.width(64.dp).aspectRatio(2f / 3f),
                 cornerRadius = 3.dp,
                 contentDescription = null,
             )
@@ -728,35 +759,36 @@ private fun HomeHero(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = kicker,
-                    style = BaimiaoType.labelSmall,
-                    color = contentColor.copy(alpha = 0.78f),
+                    style = BaimiaoType.labelMedium,
+                    color = contentColor.copy(alpha = 0.80f),
                     maxLines = 1,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = title,
                     style = BaimiaoType.headlineSmall,
                     color = contentColor,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (subtitle.isNotBlank()) {
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = subtitle,
                         style = BaimiaoType.bodySmall,
-                        color = contentColor.copy(alpha = 0.80f),
-                        maxLines = 2,
+                        color = contentColor.copy(alpha = 0.82f),
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (progress != null) {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Box(
                         modifier = Modifier
+                            .widthIn(max = 320.dp)
                             .fillMaxWidth()
-                            .height(2.dp)
-                            .clip(RoundedCornerShape(1.dp))
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(1.5.dp))
                             .background(contentColor.copy(alpha = 0.24f)),
                     ) {
                         val fraction = progress.coerceIn(0f, 1f)
@@ -764,18 +796,18 @@ private fun HomeHero(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(fraction)
-                                    .height(2.dp)
+                                    .height(3.dp)
                                     .background(contentColor),
                             )
                         }
                     }
                 }
                 if (!detail.isNullOrBlank()) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(5.dp))
                     Text(
                         text = detail,
-                        style = BaimiaoType.labelSmall,
-                        color = contentColor.copy(alpha = 0.74f),
+                        style = BaimiaoType.labelMedium,
+                        color = contentColor.copy(alpha = 0.78f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -793,14 +825,14 @@ private fun HomeHero(
                     Spacer(Modifier.width(8.dp))
                 }
                 Box(
-                    modifier = Modifier.size(38.dp).clip(CircleShape).background(contentColor),
+                    modifier = Modifier.size(34.dp).clip(CircleShape).background(contentColor),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.ArrowForward,
                         contentDescription = null,
                         tint = HeroIndigo,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
@@ -816,9 +848,6 @@ private fun UpdateCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = BaimiaoTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(4.dp)
     val comic = update.comic
     val title = comic.title.ifBlank { HomeStrings.UNTITLED_COMIC }
     val latest = comic.latestChapter?.trim().orEmpty()
@@ -828,186 +857,34 @@ private fun UpdateCard(
         else -> sourceName
     }
     val hasHistory = update.history != null
-    Column(
-        modifier = modifier
-            .width(108.dp)
-            .clip(shape)
-            .border(2.dp, if (focused) colors.indigo else Color.Transparent, shape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = if (hasHistory) HomeStrings.continueAction(title) else HomeStrings.openComicAction(title),
-                onClick = onClick,
-            )
-            .semantics(mergeDescendants = true) {
-                contentDescription = HomeStrings.updateDescription(title, subtitle, hasHistory)
-            }
-            .padding(3.dp),
-    ) {
-        MangaCover(
-            title = title,
-            coverUrl = comic.coverUrl,
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
-            cornerRadius = 2.dp,
-            contentDescription = null,
-        )
-        Spacer(Modifier.height(7.dp))
-        Text(
-            text = title,
-            style = BaimiaoType.titleSmall,
-            color = colors.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = subtitle,
-            style = BaimiaoType.labelSmall,
-            color = colors.inkFaint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 1.dp),
-        )
-        Spacer(Modifier.height(7.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.5.dp)
-                .clip(RoundedCornerShape(0.75.dp))
-                .background(colors.rule),
-        ) {
-            val fraction = update.progress
-            if (fraction > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(fraction)
-                        .height(1.5.dp)
-                        .background(colors.indigo),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LatestGridSection(
-    title: String,
-    comics: List<Comic>,
-    sourceName: String,
-    onOpenComic: (Comic) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier.fillMaxWidth()) {
-        SectionTitle(title = title, modifier = Modifier.padding(horizontal = 28.dp))
-        Spacer(Modifier.height(8.dp))
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            comics.chunked(3).forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    rowItems.forEach { comic ->
-                        MangaTile(
-                            comic = comic,
-                            sourceName = sourceName,
-                            onClick = { onOpenComic(comic) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    repeat(3 - rowItems.size) {
-                        Spacer(Modifier.weight(1f))
-                    }
+    DesktopComicCard(
+        title = title,
+        coverUrl = comic.coverUrl,
+        meta = subtitle,
+        onClick = onClick,
+        onClickLabel = if (hasHistory) HomeStrings.continueAction(title) else HomeStrings.openComicAction(title),
+        description = HomeStrings.updateDescription(title, subtitle, hasHistory),
+        modifier = modifier,
+        coverOverlay = {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(colors.scrim.copy(alpha = 0.35f)),
+            ) {
+                val fraction = update.progress
+                if (fraction > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(fraction)
+                            .height(3.dp)
+                            .background(colors.seal),
+                    )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun PopularRailSection(
-    title: String,
-    comics: List<Comic>,
-    sourceName: String,
-    onOpenComic: (Comic) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier.fillMaxWidth()) {
-        SectionTitle(title = title, modifier = Modifier.padding(horizontal = 28.dp))
-        Spacer(Modifier.height(8.dp))
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 28.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            items(comics, key = { "rail:${it.sourceId}:${it.id}" }) { comic ->
-                MangaTile(
-                    comic = comic,
-                    sourceName = sourceName,
-                    onClick = { onOpenComic(comic) },
-                    modifier = Modifier.width(132.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MangaTile(
-    comic: Comic,
-    sourceName: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = BaimiaoTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(4.dp)
-    val title = comic.title.ifBlank { HomeStrings.UNTITLED_COMIC }
-    val meta = comicMeta(comic, sourceName)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .border(2.dp, if (focused) colors.indigo else Color.Transparent, shape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = HomeStrings.openComicAction(title),
-                onClick = onClick,
-            )
-            .semantics(mergeDescendants = true) {
-                contentDescription = HomeStrings.cardDescription(title, meta)
-            }
-            .padding(3.dp),
-    ) {
-        MangaCover(
-            title = title,
-            coverUrl = comic.coverUrl,
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
-            cornerRadius = 3.dp,
-            contentDescription = null,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = title,
-            style = BaimiaoType.titleSmall,
-            color = colors.ink,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.heightIn(min = 40.dp),
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = meta,
-            style = BaimiaoType.labelSmall,
-            color = colors.inkFaint,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+        },
+    )
 }
 
 private fun comicMeta(comic: Comic, sourceName: String): String = buildList {
@@ -1023,68 +900,58 @@ private fun comicMeta(comic: Comic, sourceName: String): String = buildList {
 @Composable
 private fun HomeSkeleton(modifier: Modifier = Modifier) {
     val colors = BaimiaoTheme.colors
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 28.dp)
-            .padding(top = 14.dp, bottom = 40.dp)
-            .semantics { contentDescription = HomeStrings.SKELETON_DESCRIPTION },
+    LazyVerticalGrid(
+        columns = DesktopGridColumns,
+        modifier = modifier.semantics { contentDescription = HomeStrings.SKELETON_DESCRIPTION },
+        contentPadding = PaddingValues(top = 16.dp, bottom = 40.dp),
+        horizontalArrangement = Arrangement.spacedBy(DesktopGridGap),
+        verticalArrangement = Arrangement.spacedBy(DesktopGridRowGap),
+        userScrollEnabled = false,
     ) {
-        // Hero 骨架：靛蓝柔色块 + 封面与文字条
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 158.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(colors.indigoSoft),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        // Hero 骨架：靛蓝柔色块 + 封面与文字条（与真实 Hero 同高）
+        item(key = "skeleton-hero", span = { GridItemSpan(maxLineSpan) }) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 120.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.indigoSoft),
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(84.dp)
-                        .aspectRatio(2f / 3f)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(colors.inkFaint.copy(alpha = 0.18f)),
-                )
-                Spacer(Modifier.width(16.dp))
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SkeletonBar(widthFraction = 0.16f, height = 10.dp)
-                    SkeletonBar(widthFraction = 0.52f, height = 22.dp)
-                    SkeletonBar(widthFraction = 0.34f, height = 12.dp)
-                    SkeletonBar(widthFraction = 0.72f, height = 3.dp, color = colors.indigo.copy(alpha = 0.22f))
+                    Box(
+                        modifier = Modifier
+                            .width(64.dp)
+                            .aspectRatio(2f / 3f)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(colors.inkFaint.copy(alpha = 0.18f)),
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SkeletonBar(widthFraction = 0.10f, height = 12.dp)
+                        SkeletonBar(widthFraction = 0.34f, height = 22.dp)
+                        SkeletonBar(widthFraction = 0.22f, height = 13.dp)
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(26.dp))
-        SkeletonBar(widthFraction = 0.14f, height = 22.dp)
-        Spacer(Modifier.height(16.dp))
-        // 3 列封面块与文字条
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            repeat(3) {
-                Column(Modifier.weight(1f)) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(2f / 3f)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(colors.paperRaised)
-                            .border(0.6.dp, colors.rule, RoundedCornerShape(3.dp)),
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    SkeletonBar(widthFraction = 0.86f, height = 14.dp)
-                    Spacer(Modifier.height(7.dp))
-                    SkeletonBar(widthFraction = 0.54f, height = 11.dp)
-                }
-            }
+        item(key = "skeleton-title", span = { GridItemSpan(maxLineSpan) }) {
+            Box(
+                Modifier
+                    .width(132.dp)
+                    .height(22.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(colors.rule.copy(alpha = 0.6f)),
+            )
+        }
+        // 与真实网格同列数、同间距的骨架卡片
+        items(count = 30, key = { "skeleton-$it" }) {
+            DesktopSkeletonCard()
         }
     }
 }

@@ -1,6 +1,8 @@
 package com.baimiao.desktop.core.reader
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -27,7 +29,7 @@ class WindowGeometryTest {
             screenWidth = 1920,
             screenHeight = 1080,
         )
-        assertEquals(WindowBounds(x = 960, y = 440, width = 960, height = 640), clamped)
+        assertEquals(WindowBounds(x = 1060, y = 520, width = 860, height = 560), clamped)
         assertInside(clamped, 0, 0, 1920, 1080)
     }
 
@@ -216,7 +218,7 @@ class WindowGeometryTest {
     }
 
     @Test
-    fun `screen exactly at minimum size clamps size and position`() {
+    fun `screen near minimum size clamps size and position`() {
         val clamped = clampWindowToScreen(
             WindowBounds(50, 50, 1240, 840),
             screenX = 0,
@@ -233,7 +235,7 @@ class WindowGeometryTest {
             screenWidth = 960,
             screenHeight = 640,
         )
-        assertEquals(WindowBounds(0, 0, 960, 640), negative)
+        assertEquals(WindowBounds(0, 0, 860, 560), negative)
     }
 
     @Test
@@ -271,7 +273,7 @@ class WindowGeometryTest {
             screenWidth = 1920,
             screenHeight = 1080,
         )
-        assertEquals(WindowBounds(10, 10, 960, 640), clamped)
+        assertEquals(WindowBounds(10, 10, 860, 560), clamped)
     }
 
     @Test
@@ -318,14 +320,291 @@ class WindowGeometryTest {
         }
     }
 
+    @Test
+    fun `default minimum window constants are lowered for smaller displays`() {
+        assertEquals(860, WINDOW_MIN_WIDTH_DP)
+        assertEquals(560, WINDOW_MIN_HEIGHT_DP)
+        val clamped = clampWindowToScreen(WindowBounds(10, 10, 100, 100), 0, 0, 1920, 1080)
+        assertEquals(WindowBounds(10, 10, 860, 560), clamped)
+    }
+
+    @Test
+    fun `select screen prefers largest overlap then nearest center`() {
+        val primary = WindowBounds(0, 0, 1920, 1080)
+        val left = WindowBounds(-1920, 0, 1920, 1080)
+        val right = WindowBounds(1920, 0, 2560, 1440)
+        val screens = listOf(primary, left, right)
+
+        assertEquals(left, selectScreenForBounds(WindowBounds(-1500, 100, 1240, 840), screens))
+        assertEquals(right, selectScreenForBounds(WindowBounds(2500, 200, 1240, 840), screens))
+        // Straddles primary and right: more overlap on the right monitor wins.
+        assertEquals(right, selectScreenForBounds(WindowBounds(1800, 100, 600, 400), screens))
+        // Far off to the left: no overlap, nearest center is the left monitor.
+        assertEquals(left, selectScreenForBounds(WindowBounds(-6000, 0, 400, 300), screens))
+        // Far above everything: nearest center is the primary monitor.
+        assertEquals(primary, selectScreenForBounds(WindowBounds(500, -4000, 400, 300), screens))
+
+        assertNull(selectScreenForBounds(WindowBounds(0, 0, 100, 100), emptyList()))
+        assertNull(selectScreenForBounds(WindowBounds(0, 0, 100, 100), listOf(WindowBounds(0, 0, 0, 0))))
+    }
+
+    @Test
+    fun `clamp to screens recovers when a saved monitor is disconnected`() {
+        val remaining = listOf(WindowBounds(0, 0, 1920, 1080), WindowBounds(-1920, 0, 1920, 1080))
+        val fromRemovedRight = clampWindowToScreens(WindowBounds(2500, 100, 1240, 840), remaining)
+        assertEquals(WindowBounds(680, 100, 1240, 840), fromRemovedRight)
+
+        val onLeft = clampWindowToScreens(WindowBounds(-1500, 100, 1240, 840), remaining)
+        assertEquals(WindowBounds(-1500, 100, 1240, 840), onLeft)
+
+        val oversized = clampWindowToScreens(WindowBounds(-2500, 100, 3000, 2000), remaining)
+        assertEquals(WindowBounds(-1920, 0, 1920, 1080), oversized)
+
+        assertNull(clampWindowToScreens(WindowBounds(0, 0, 800, 600), emptyList()))
+    }
+
+    @Test
+    fun `restored geometry centers missing position and clamps explicit position`() {
+        val screens = listOf(WindowBounds(0, 0, 1920, 1080), WindowBounds(1920, 0, 2560, 1440))
+
+        val centered = resolveRestoredWindowGeometry(width = 1240, height = 840, x = null, y = null, screens = screens)
+        assertEquals(WindowBounds(340, 120, 1240, 840), centered.bounds)
+        assertFalse(centered.hasExplicitPosition)
+
+        val onSecondary = resolveRestoredWindowGeometry(width = 1240, height = 840, x = 2400, y = 200, screens = screens)
+        assertEquals(WindowBounds(2400, 200, 1240, 840), onSecondary.bounds)
+        assertTrue(onSecondary.hasExplicitPosition)
+
+        val offScreen = resolveRestoredWindowGeometry(width = 1240, height = 840, x = 9000, y = 9000, screens = screens)
+        assertEquals(WindowBounds(3240, 600, 1240, 840), offScreen.bounds)
+        assertTrue(offScreen.hasExplicitPosition)
+
+        val negativeMonitor = resolveRestoredWindowGeometry(
+            width = 1240,
+            height = 840,
+            x = -2500,
+            y = 100,
+            screens = listOf(WindowBounds(0, 0, 1920, 1080), WindowBounds(-1920, 0, 1920, 1080)),
+        )
+        assertEquals(WindowBounds(-1920, 100, 1240, 840), negativeMonitor.bounds)
+        assertTrue(negativeMonitor.hasExplicitPosition)
+
+        val smallScreen = resolveRestoredWindowGeometry(
+            width = 1240,
+            height = 840,
+            x = null,
+            y = null,
+            screens = listOf(WindowBounds(0, 0, 800, 500)),
+        )
+        assertEquals(WindowBounds(0, 0, 800, 500), smallScreen.bounds)
+        assertFalse(smallScreen.hasExplicitPosition)
+
+        // Only one coordinate present is treated as no saved position.
+        val partialPosition = resolveRestoredWindowGeometry(
+            width = 1240,
+            height = 840,
+            x = 300,
+            y = null,
+            screens = listOf(WindowBounds(0, 0, 1920, 1080)),
+        )
+        assertEquals(WindowBounds(340, 120, 1240, 840), partialPosition.bounds)
+        assertFalse(partialPosition.hasExplicitPosition)
+    }
+
+    @Test
+    fun `restored geometry falls back safely when no screens are reported`() {
+        val headlessExplicit = resolveRestoredWindowGeometry(width = 100, height = 100, x = 40, y = 50, screens = emptyList())
+        assertEquals(WindowBounds(40, 50, 860, 560), headlessExplicit.bounds)
+        assertTrue(headlessExplicit.hasExplicitPosition)
+
+        val headlessDefault = resolveRestoredWindowGeometry(width = 1240, height = 840, x = null, y = null, screens = emptyList())
+        assertEquals(WindowBounds(0, 0, 1240, 840), headlessDefault.bounds)
+        assertFalse(headlessDefault.hasExplicitPosition)
+
+        val zeroScreens = resolveRestoredWindowGeometry(
+            width = 1240,
+            height = 840,
+            x = 40,
+            y = 50,
+            screens = listOf(WindowBounds(0, 0, 0, 0)),
+        )
+        assertEquals(WindowBounds(40, 50, 1240, 840), zeroScreens.bounds)
+    }
+
+    @Test
+    fun `effective minimum size shrinks to the smallest available screen`() {
+        assertEquals(WindowSize(860, 560), effectiveMinimumWindowSize(screens = emptyList()))
+        assertEquals(WindowSize(860, 560), effectiveMinimumWindowSize(screens = listOf(WindowBounds(0, 0, 1920, 1080))))
+        // 1366x768 at 150% scaling reports roughly 911x512 logical units.
+        assertEquals(
+            WindowSize(860, 512),
+            effectiveMinimumWindowSize(
+                minWidth = 860,
+                minHeight = 560,
+                screens = listOf(WindowBounds(0, 0, 1920, 1080), WindowBounds(1920, 0, 911, 512)),
+            ),
+        )
+        assertEquals(
+            WindowSize(800, 480),
+            effectiveMinimumWindowSize(
+                minWidth = 860,
+                minHeight = 560,
+                screens = listOf(WindowBounds(0, 0, 800, 480)),
+            ),
+        )
+        assertEquals(
+            WindowSize(860, 560),
+            effectiveMinimumWindowSize(screens = listOf(WindowBounds(0, 0, 0, 0))),
+        )
+    }
+
+    @Test
+    fun `floating bounds helper rejects invalid observations`() {
+        assertEquals(WindowBounds(10, 20, 1200, 800), floatingBoundsOrNull(1200, 800, 10, 20))
+        assertNull(floatingBoundsOrNull(0, 800, 10, 20))
+        assertNull(floatingBoundsOrNull(1200, -1, 10, 20))
+        assertNull(floatingBoundsOrNull(1200, 800, null, 20))
+        assertNull(floatingBoundsOrNull(1200, 800, 10, null))
+    }
+
+    @Test
+    fun `placement tracker keeps floating bounds while maximized or fullscreen`() {
+        val floating = WindowBounds(100, 80, 1240, 840)
+        val start = WindowPlacementTracker(floatingBounds = floating)
+        assertFalse(start.shouldPersistMaximized())
+
+        val maximized = start.onPhysicalPlacementObserved(WindowDisplayMode.MAXIMIZED)
+        assertEquals(WindowDisplayMode.MAXIMIZED, maximized.placement)
+        assertTrue(maximized.shouldPersistMaximized())
+        // Observations while maximized are ignored so maximized bounds never replace floating bounds.
+        assertEquals(maximized, maximized.observeFloatingBounds(WindowBounds(0, 0, 1920, 1040)))
+        assertEquals(floating, maximized.floatingBounds)
+
+        val entered = maximized.enterFullscreen()
+        val fullscreen = entered.tracker
+        assertEquals(WindowDisplayMode.FULLSCREEN, entered.targetPlacement)
+        assertEquals(WindowDisplayMode.FULLSCREEN, fullscreen.placement)
+        assertEquals(WindowDisplayMode.MAXIMIZED, fullscreen.fullscreenReturnPlacement)
+        assertTrue(fullscreen.shouldPersistMaximized())
+        assertEquals(fullscreen, fullscreen.observeFloatingBounds(WindowBounds(0, 0, 1920, 1080)))
+        assertEquals(floating, fullscreen.floatingBounds)
+
+        // Leaving fullscreen from a maximized window goes through Floating first.
+        val exit = fullscreen.exitFullscreen()
+        assertEquals(WindowDisplayMode.FLOATING, exit.targetPlacement)
+        assertEquals(WindowDisplayMode.FLOATING, exit.tracker.placement)
+        assertTrue(exit.tracker.pendingMaximizeRestore)
+        assertTrue(exit.tracker.shouldPersistMaximized())
+        assertEquals(floating, exit.tracker.floatingBounds)
+
+        // Transient floating observations during the restore must not overwrite floating bounds.
+        assertEquals(exit.tracker, exit.tracker.observeFloatingBounds(WindowBounds(0, 0, 1920, 1080)))
+        // Transient fullscreen/floating physical reports while pending are ignored.
+        assertEquals(exit.tracker, exit.tracker.onPhysicalPlacementObserved(WindowDisplayMode.FLOATING))
+        assertEquals(exit.tracker, exit.tracker.onPhysicalPlacementObserved(WindowDisplayMode.FULLSCREEN))
+
+        val restoring = exit.tracker.beginMaximizeRestore()
+        assertEquals(WindowDisplayMode.MAXIMIZED, restoring.placement)
+        assertTrue(restoring.pendingMaximizeRestore)
+        assertEquals(floating, restoring.floatingBounds)
+
+        // Physical Maximized observation completes the pending restore.
+        val synced = restoring.onPhysicalPlacementObserved(WindowDisplayMode.MAXIMIZED)
+        assertEquals(WindowDisplayMode.MAXIMIZED, synced.placement)
+        assertFalse(synced.pendingMaximizeRestore)
+        assertTrue(synced.shouldPersistMaximized())
+
+        val settled = restoring.finishMaximizeRestore(WindowDisplayMode.MAXIMIZED)
+        assertEquals(WindowDisplayMode.MAXIMIZED, settled.placement)
+        assertFalse(settled.pendingMaximizeRestore)
+        assertTrue(settled.shouldPersistMaximized())
+        assertEquals(floating, settled.floatingBounds)
+    }
+
+    @Test
+    fun `placement tracker fullscreen round trips and repeated toggles`() {
+        val floating = WindowBounds(120, 90, 1240, 840)
+        val start = WindowPlacementTracker(floatingBounds = floating)
+        val fullscreen = start.enterFullscreen().tracker
+        assertEquals(WindowDisplayMode.FLOATING, fullscreen.fullscreenReturnPlacement)
+        assertFalse(fullscreen.shouldPersistMaximized())
+
+        val exit = fullscreen.exitFullscreen()
+        assertEquals(WindowDisplayMode.FLOATING, exit.targetPlacement)
+        assertFalse(exit.tracker.pendingMaximizeRestore)
+        assertFalse(exit.tracker.shouldPersistMaximized())
+        assertEquals(floating, exit.tracker.floatingBounds)
+
+        // Already floating: exiting fullscreen is a no-op; entering when fullscreen is a no-op.
+        assertNull(exit.tracker.exitFullscreen().targetPlacement)
+        assertNull(fullscreen.enterFullscreen().targetPlacement)
+
+        // Toggling back into fullscreen during the transient maximize restore keeps Maximized.
+        val maxStart = start.onPhysicalPlacementObserved(WindowDisplayMode.MAXIMIZED)
+        val pending = maxStart.enterFullscreen().tracker.exitFullscreen().tracker
+        assertTrue(pending.pendingMaximizeRestore)
+        val reenter = pending.enterFullscreen()
+        assertEquals(WindowDisplayMode.FULLSCREEN, reenter.targetPlacement)
+        assertEquals(WindowDisplayMode.FULLSCREEN, reenter.tracker.placement)
+        assertFalse(reenter.tracker.pendingMaximizeRestore)
+        assertEquals(WindowDisplayMode.MAXIMIZED, reenter.tracker.fullscreenReturnPlacement)
+        assertTrue(reenter.tracker.shouldPersistMaximized())
+        val secondExit = reenter.tracker.exitFullscreen()
+        assertTrue(secondExit.tracker.pendingMaximizeRestore)
+        assertEquals(floating, secondExit.tracker.floatingBounds)
+
+        // If Maximized cannot be restored, the settled fallback is Floating and not persisted as maximized.
+        val failed = pending.beginMaximizeRestore().finishMaximizeRestore(WindowDisplayMode.FLOATING)
+        assertEquals(WindowDisplayMode.FLOATING, failed.placement)
+        assertFalse(failed.pendingMaximizeRestore)
+        assertFalse(failed.shouldPersistMaximized())
+        val resized = WindowBounds(140, 100, 1100, 760)
+        assertEquals(resized, failed.observeFloatingBounds(resized).floatingBounds)
+    }
+
+    @Test
+    fun `placement tracker follows external placement changes and fullscreen observation`() {
+        val floating = WindowBounds(100, 80, 1240, 840)
+        val start = WindowPlacementTracker(floatingBounds = floating)
+        val maximized = start.onPhysicalPlacementObserved(WindowDisplayMode.MAXIMIZED)
+        val restored = maximized.onPhysicalPlacementObserved(WindowDisplayMode.FLOATING)
+        assertEquals(WindowDisplayMode.FLOATING, restored.placement)
+        assertFalse(restored.shouldPersistMaximized())
+        val newBounds = WindowBounds(200, 120, 1000, 700)
+        assertEquals(newBounds, restored.observeFloatingBounds(newBounds).floatingBounds)
+
+        // Entering fullscreen outside our toggle still remembers the maximized state.
+        val externalFullscreen = maximized.onPhysicalPlacementObserved(WindowDisplayMode.FULLSCREEN)
+        assertEquals(WindowDisplayMode.FULLSCREEN, externalFullscreen.placement)
+        assertEquals(WindowDisplayMode.MAXIMIZED, externalFullscreen.fullscreenReturnPlacement)
+        assertTrue(externalFullscreen.shouldPersistMaximized())
+        assertEquals(floating, externalFullscreen.floatingBounds)
+
+        // Leaving external fullscreen restores maximized through floating; other external changes
+        // while not pending are followed normally.
+        val exit = externalFullscreen.exitFullscreen().tracker
+        assertTrue(exit.pendingMaximizeRestore)
+        assertEquals(WindowDisplayMode.MAXIMIZED, exit.fullscreenReturnPlacement)
+
+        val fullscreenFromFloating = start.onPhysicalPlacementObserved(WindowDisplayMode.FULLSCREEN)
+        assertEquals(WindowDisplayMode.FLOATING, fullscreenFromFloating.fullscreenReturnPlacement)
+        assertFalse(fullscreenFromFloating.shouldPersistMaximized())
+
+        // Leaving fullscreen in that case stays floating with no pending restore.
+        val floatingExit = fullscreenFromFloating.exitFullscreen().tracker
+        assertEquals(WindowDisplayMode.FLOATING, floatingExit.placement)
+        assertFalse(floatingExit.pendingMaximizeRestore)
+        assertEquals(floating, floatingExit.floatingBounds)
+    }
+
     private fun assertInside(
         bounds: WindowBounds,
         screenX: Int,
         screenY: Int,
         screenWidth: Int,
         screenHeight: Int,
-        minWidth: Int = 960,
-        minHeight: Int = 640,
+        minWidth: Int = WINDOW_MIN_WIDTH_DP,
+        minHeight: Int = WINDOW_MIN_HEIGHT_DP,
     ) {
         val expectedMinWidth = minOf(minWidth, screenWidth)
         val expectedMinHeight = minOf(minHeight, screenHeight)

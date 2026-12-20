@@ -1,6 +1,12 @@
 package com.baimiao.desktop.ui.screens.downloads
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,16 +18,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -37,6 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,9 +60,8 @@ import com.baimiao.desktop.core.model.Comic
 import com.baimiao.desktop.core.model.SourceErrorMessages
 import com.baimiao.desktop.data.download.DownloadState
 import com.baimiao.desktop.data.download.DownloadTask
+import com.baimiao.desktop.ui.components.BaimiaoButton
 import com.baimiao.desktop.ui.components.BaimiaoConfirmDialog
-import com.baimiao.desktop.ui.components.BaimiaoIconButton
-import com.baimiao.desktop.ui.components.BaimiaoTextButton
 import com.baimiao.desktop.ui.components.EmptyState
 import com.baimiao.desktop.ui.components.Hairline
 import com.baimiao.desktop.ui.components.InlineNotice
@@ -75,32 +87,34 @@ private data class DownloadGroup(
 
 private object DownloadsStrings {
     const val title = "下载管理"
-    const val subtitle = "离线内容仅保存在本机"
-    const val concurrencyLabel = "并发数"
-    const val concurrencyHint = "可在设置中调整"
     const val emptyTitle = "还没有下载"
-    const val emptyMessage = "在作品详情里点下载，就能在没有网络的夜里继续阅读。下载内容只保存在本机。"
+    const val emptyMessage = "在作品详情里下载章节，离线时也能继续阅读。"
     const val goDiscover = "去发现"
     const val viewComic = "查看作品"
     const val untitled = "未命名作品"
     const val untitledChapter = "无标题章节"
-    const val tip = "离线时已下载章节仍可阅读；暂停或未完成的下载会在关闭应用后保存，下次启动继续。"
     const val networkBlockedTitle = "当前网络按流量计费，已暂停领取新下载任务"
-    const val networkBlockedDetail = "已开启“仅 Wi-Fi / 非计费网络下载”。请连接 Wi-Fi 或有线网络，或在设置中关闭该开关后继续；进行中的任务不受影响。"
-    const val queuedPreparing = "正在准备页面清单…"
-    const val preparingPrefix = "正在获取页面清单…"
+    const val networkBlockedDetail = "已开启“仅 Wi-Fi / 非计费网络下载”。请连接 Wi-Fi 或有线网络，或在设置中关闭该开关；进行中的任务不受影响。"
+    const val queuedPreparing = "排队中…"
+    const val preparingPrefix = "正在下载"
     const val downloadFailed = "下载失败"
     const val deleteDialogTitle = "删除这一话的下载？"
     const val deleteConfirm = "删除"
+    const val readLabel = "阅读"
+    const val pauseLabel = "暂停"
+    const val resumeLabel = "继续"
+    const val retryLabel = "重试"
+    const val deleteLabel = "删除"
 
-    fun summary(chapters: Int, bytes: String, concurrency: Int) = "共 $chapters 话 · 已用 $bytes · 并发数 $concurrency"
+    fun summary(chapters: Int, bytes: String) = "共 $chapters 话 · 已用 $bytes"
     fun activeHint(active: Int) = "进行中 $active 话"
-    fun groupMeta(chapters: Int, bytes: String) = "共 $chapters 话 · ${bytes}"
-    fun queuedProgress(completed: Int, total: Int) = "排队中 · 已完成 $completed/$total 页"
+    fun concurrencyValue(count: Int) = "并发 $count"
+    fun groupMeta(chapters: Int, bytes: String) = "共 $chapters 话 · $bytes"
+    fun queuedProgress(completed: Int, total: Int) = "排队中 · $completed/$total 页"
     fun downloading(completed: Int, total: Int, size: String) = "正在下载 $completed/$total 页 · $size"
     fun preparingDownloading(size: String) = "$preparingPrefix · $size"
-    fun paused(completed: Int, total: Int, size: String) = "已暂停 · 已验证 $completed/$total 页 · $size（继续时不会重复下载）"
-    fun pausedWaiting(size: String) = "已暂停 · ${size}（继续时不会重复下载）"
+    fun paused(completed: Int, total: Int, size: String) = "已暂停 · $completed/$total 页 · $size"
+    fun pausedWaiting(size: String) = "已暂停 · $size"
     fun completed(pages: Int, size: String) = "已下载 · $pages 页 · $size"
     fun readAction(chapter: String) = "阅读 $chapter"
     fun pauseAction(chapter: String) = "暂停下载 $chapter"
@@ -165,7 +179,7 @@ private fun resolveTaskStatus(task: DownloadTask, colors: BaimiaoColors): TaskSt
         )
         DownloadState.COMPLETED -> TaskStatus(
             text = DownloadsStrings.completed(task.totalPages, sizeText),
-            color = colors.inkFaint,
+            color = colors.inkMuted,
             progress = null,
             progressColor = colors.indigo,
         )
@@ -250,61 +264,54 @@ fun DownloadsScreen(
     }
 
     CompositionLocalProvider(LocalImageLoader provides container.imageLoader) {
-        Box(modifier.fillMaxSize().background(colors.paper)) {
+        Box(modifier.fillMaxSize().background(colors.paper).testTag("downloads_screen")) {
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .widthIn(max = 940.dp)
+                    .widthIn(max = 1120.dp)
                     .fillMaxWidth()
                     .fillMaxHeight(),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 18.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    Text(
+                        text = DownloadsStrings.title,
+                        style = BaimiaoType.displaySmall,
+                        color = colors.ink,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    if (tasks.isNotEmpty()) {
+                        Spacer(Modifier.width(12.dp))
                         Text(
-                            text = DownloadsStrings.title,
-                            style = BaimiaoType.displaySmall,
-                            color = colors.ink,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        Text(
-                            text = DownloadsStrings.subtitle,
-                            style = BaimiaoType.bodySmall,
-                            color = colors.inkMuted,
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "${DownloadsStrings.concurrencyLabel} ${settings.downloadConcurrency}",
+                            text = DownloadsStrings.summary(tasks.size, Formatters.bytes(totalBytes)),
                             style = BaimiaoType.labelMedium,
                             color = colors.inkMuted,
                         )
-                        Text(
-                            text = if (activeCount > 0) {
-                                DownloadsStrings.activeHint(activeCount)
-                            } else {
-                                DownloadsStrings.concurrencyHint
-                            },
-                            style = BaimiaoType.labelSmall,
-                            color = colors.inkFaint,
-                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (tasks.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (activeCount > 0) {
+                                Text(
+                                    text = DownloadsStrings.activeHint(activeCount),
+                                    style = BaimiaoType.bodySmall,
+                                    color = colors.indigo,
+                                )
+                            }
+                            Text(
+                                text = DownloadsStrings.concurrencyValue(settings.downloadConcurrency),
+                                style = BaimiaoType.labelMedium,
+                                color = colors.inkFaint,
+                            )
+                        }
                     }
                 }
-                if (tasks.isNotEmpty()) {
-                    Text(
-                        text = DownloadsStrings.summary(
-                            chapters = tasks.size,
-                            bytes = Formatters.bytes(totalBytes),
-                            concurrency = settings.downloadConcurrency,
-                        ),
-                        style = BaimiaoType.labelMedium,
-                        color = colors.inkMuted,
-                        modifier = Modifier.padding(start = 28.dp, end = 28.dp, bottom = 10.dp),
-                    )
-                }
-                Hairline(Modifier.padding(horizontal = 28.dp))
+                Hairline(Modifier.padding(horizontal = 32.dp))
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     if (tasks.isEmpty()) {
@@ -319,26 +326,21 @@ fun DownloadsScreen(
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 14.dp, bottom = 32.dp),
+                            contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 36.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             if (settings.wifiOnlyDownloads && networkBlocked) {
                                 item(key = "downloads-network-blocked") {
                                     InlineNotice(
                                         message = "${DownloadsStrings.networkBlockedTitle}。${DownloadsStrings.networkBlockedDetail}",
-                                        modifier = Modifier.padding(bottom = 4.dp),
                                     )
                                 }
                             }
-                            item(key = "downloads-tip") {
-                                InlineNotice(
-                                    message = DownloadsStrings.tip,
-                                    modifier = Modifier.padding(bottom = 4.dp),
-                                )
-                            }
                             groups.forEach { group ->
                                 item(key = "group:${group.sourceId}:${group.comicId}") {
-                                    DownloadGroupHeader(
+                                    DownloadGroupCard(
                                         group = group,
+                                        busyIds = busyIds,
                                         onOpenComic = {
                                             onOpenComic(
                                                 Comic(
@@ -351,34 +353,22 @@ fun DownloadsScreen(
                                                 ),
                                             )
                                         },
-                                    )
-                                }
-                                items(group.tasks, key = { "task:${it.id}" }) { task ->
-                                    DownloadTaskRow(
-                                        task = task,
-                                        busy = task.id in busyIds,
-                                        onRead = {
+                                        onRead = { task ->
                                             onOpenReader(task.sourceId, task.comicId, task.chapterId)
                                         },
-                                        onPause = {
+                                        onPause = { task ->
                                             runTaskAction(task.id) { container.downloadManager.pause(task.id) }
                                         },
-                                        onResume = {
+                                        onResume = { task ->
                                             runTaskAction(task.id) { container.downloadManager.resume(task.id) }
                                         },
-                                        onRetry = {
+                                        onRetry = { task ->
                                             runTaskAction(task.id) { container.downloadManager.retry(task.id) }
                                         },
-                                        onDelete = {
+                                        onDelete = { task ->
                                             if (task.id !in busyIds) pendingDelete = task
                                         },
                                     )
-                                }
-                                item(key = "gap:${group.sourceId}:${group.comicId}") {
-                                    Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp)) {
-                                        Spacer(Modifier.height(6.dp))
-                                        Hairline()
-                                    }
                                 }
                             }
                         }
@@ -412,45 +402,80 @@ fun DownloadsScreen(
 }
 
 @Composable
-private fun DownloadGroupHeader(
+private fun DownloadGroupCard(
     group: DownloadGroup,
+    busyIds: Set<Long>,
     onOpenComic: () -> Unit,
+    onRead: (DownloadTask) -> Unit,
+    onPause: (DownloadTask) -> Unit,
+    onResume: (DownloadTask) -> Unit,
+    onRetry: (DownloadTask) -> Unit,
+    onDelete: (DownloadTask) -> Unit,
 ) {
     val colors = BaimiaoTheme.colors
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp, start = 2.dp, end = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val shape = RoundedCornerShape(6.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.paperRaised)
+            .border(0.6.dp, colors.rule, shape),
     ) {
-        MangaCover(
-            title = group.comicTitle,
-            coverUrl = group.coverUrl,
-            modifier = Modifier.width(40.dp).height(60.dp),
-            cornerRadius = 2.dp,
-            contentDescription = "《${group.comicTitle}》封面",
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = group.comicTitle,
-                style = BaimiaoType.titleMedium,
-                color = colors.ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.paper)
+                .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MangaCover(
+                title = group.comicTitle,
+                coverUrl = group.coverUrl,
+                modifier = Modifier.width(38.dp).height(52.dp),
+                cornerRadius = 2.dp,
+                contentDescription = "《${group.comicTitle}》封面",
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = DownloadsStrings.groupMeta(group.tasks.size, Formatters.bytes(group.totalBytes)),
-                style = BaimiaoType.labelSmall,
-                color = colors.inkFaint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = group.comicTitle,
+                    style = BaimiaoType.titleMedium,
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = DownloadsStrings.groupMeta(group.tasks.size, Formatters.bytes(group.totalBytes)),
+                    style = BaimiaoType.labelMedium,
+                    color = colors.inkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            BaimiaoButton(
+                text = DownloadsStrings.viewComic,
+                onClick = onOpenComic,
+                primary = false,
+                minHeight = 36.dp,
             )
         }
-        Spacer(Modifier.width(8.dp))
-        BaimiaoTextButton(
-            text = DownloadsStrings.viewComic,
-            onClick = onOpenComic,
-        )
+        Hairline()
+        group.tasks.forEachIndexed { index, task ->
+            DownloadTaskRow(
+                task = task,
+                busy = task.id in busyIds,
+                onRead = { onRead(task) },
+                onPause = { onPause(task) },
+                onResume = { onResume(task) },
+                onRetry = { onRetry(task) },
+                onDelete = { onDelete(task) },
+            )
+            if (index < group.tasks.lastIndex) {
+                Hairline(Modifier.padding(horizontal = 14.dp))
+            }
+        }
     }
 }
 
@@ -470,22 +495,24 @@ private fun DownloadTaskRow(
     val status = resolveTaskStatus(task, colors)
 
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 2.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 62.dp).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = chapter,
-                style = BaimiaoType.bodyLarge,
+                style = BaimiaoType.titleSmall,
                 color = colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = status.text,
-                style = BaimiaoType.labelSmall,
+                style = BaimiaoType.labelMedium,
                 color = status.color,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             val fraction = status.progress
             if (fraction != null) {
@@ -493,87 +520,167 @@ private fun DownloadTaskRow(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(1.5.dp)
-                        .clip(RoundedCornerShape(1.dp))
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp))
                         .background(colors.rule),
                 ) {
                     if (fraction > 0f) {
                         Box(
                             Modifier
                                 .fillMaxWidth(fraction)
-                                .height(1.5.dp)
+                                .height(3.dp)
                                 .background(status.progressColor),
                         )
                     }
                 }
             }
         }
-        Spacer(Modifier.width(8.dp))
-        when (task.state) {
-            DownloadState.COMPLETED -> {
-                BaimiaoIconButton(
-                    icon = Icons.Outlined.PlayArrow,
-                    contentDescription = DownloadsStrings.readAction(chapter),
-                    onClick = onRead,
-                    enabled = !busy,
-                    tint = colors.indigo,
-                )
-                BaimiaoIconButton(
-                    icon = Icons.Outlined.Delete,
-                    contentDescription = DownloadsStrings.deleteAction(chapter),
-                    onClick = onDelete,
-                    enabled = !busy,
-                    tint = colors.inkMuted,
-                )
-            }
-            DownloadState.DOWNLOADING, DownloadState.QUEUED -> {
-                BaimiaoIconButton(
-                    icon = Icons.Outlined.Pause,
-                    contentDescription = DownloadsStrings.pauseAction(chapter),
-                    onClick = onPause,
-                    enabled = !busy,
-                    tint = colors.ink,
-                )
-                BaimiaoIconButton(
-                    icon = Icons.Outlined.Delete,
-                    contentDescription = DownloadsStrings.deleteAction(chapter),
-                    onClick = onDelete,
-                    enabled = !busy,
-                    tint = colors.inkMuted,
-                )
-            }
-            DownloadState.PAUSED -> {
-                BaimiaoIconButton(
-                    icon = Icons.Outlined.PlayArrow,
-                    contentDescription = DownloadsStrings.resumeAction(chapter),
-                    onClick = onResume,
-                    enabled = !busy,
-                    tint = colors.indigo,
-                )
-                BaimiaoIconButton(
-                    icon = Icons.Outlined.Delete,
-                    contentDescription = DownloadsStrings.deleteAction(chapter),
-                    onClick = onDelete,
-                    enabled = !busy,
-                    tint = colors.inkMuted,
-                )
-            }
-            DownloadState.FAILED -> {
-                BaimiaoIconButton(
-                    icon = Icons.Outlined.Refresh,
-                    contentDescription = DownloadsStrings.retryAction(chapter),
-                    onClick = onRetry,
-                    enabled = !busy,
-                    tint = colors.seal,
-                )
-                BaimiaoIconButton(
-                    icon = Icons.Outlined.Delete,
-                    contentDescription = DownloadsStrings.deleteAction(chapter),
-                    onClick = onDelete,
-                    enabled = !busy,
-                    tint = colors.inkMuted,
-                )
+        Spacer(Modifier.width(16.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            when (task.state) {
+                DownloadState.COMPLETED -> {
+                    DownloadActionButton(
+                        icon = Icons.Outlined.PlayArrow,
+                        label = DownloadsStrings.readLabel,
+                        contentDescription = DownloadsStrings.readAction(chapter),
+                        onClick = onRead,
+                        enabled = !busy,
+                        accent = true,
+                    )
+                    DownloadActionButton(
+                        icon = Icons.Outlined.Delete,
+                        label = DownloadsStrings.deleteLabel,
+                        contentDescription = DownloadsStrings.deleteAction(chapter),
+                        onClick = onDelete,
+                        enabled = !busy,
+                        accent = false,
+                    )
+                }
+                DownloadState.DOWNLOADING, DownloadState.QUEUED -> {
+                    DownloadActionButton(
+                        icon = Icons.Outlined.Pause,
+                        label = DownloadsStrings.pauseLabel,
+                        contentDescription = DownloadsStrings.pauseAction(chapter),
+                        onClick = onPause,
+                        enabled = !busy,
+                        accent = false,
+                    )
+                    DownloadActionButton(
+                        icon = Icons.Outlined.Delete,
+                        label = DownloadsStrings.deleteLabel,
+                        contentDescription = DownloadsStrings.deleteAction(chapter),
+                        onClick = onDelete,
+                        enabled = !busy,
+                        accent = false,
+                    )
+                }
+                DownloadState.PAUSED -> {
+                    DownloadActionButton(
+                        icon = Icons.Outlined.PlayArrow,
+                        label = DownloadsStrings.resumeLabel,
+                        contentDescription = DownloadsStrings.resumeAction(chapter),
+                        onClick = onResume,
+                        enabled = !busy,
+                        accent = true,
+                    )
+                    DownloadActionButton(
+                        icon = Icons.Outlined.Delete,
+                        label = DownloadsStrings.deleteLabel,
+                        contentDescription = DownloadsStrings.deleteAction(chapter),
+                        onClick = onDelete,
+                        enabled = !busy,
+                        accent = false,
+                    )
+                }
+                DownloadState.FAILED -> {
+                    DownloadActionButton(
+                        icon = Icons.Outlined.Refresh,
+                        label = DownloadsStrings.retryLabel,
+                        contentDescription = DownloadsStrings.retryAction(chapter),
+                        onClick = onRetry,
+                        enabled = !busy,
+                        accent = true,
+                        danger = true,
+                    )
+                    DownloadActionButton(
+                        icon = Icons.Outlined.Delete,
+                        label = DownloadsStrings.deleteLabel,
+                        contentDescription = DownloadsStrings.deleteAction(chapter),
+                        onClick = onDelete,
+                        enabled = !busy,
+                        accent = false,
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun DownloadActionButton(
+    icon: ImageVector,
+    label: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    accent: Boolean,
+    danger: Boolean = false,
+) {
+    val colors = BaimiaoTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(4.dp)
+    val tint = when {
+        !enabled -> colors.inkFaint.copy(alpha = 0.45f)
+        danger -> colors.seal
+        accent -> colors.indigo
+        hovered || focused -> colors.ink
+        else -> colors.inkMuted
+    }
+    val background = when {
+        !enabled -> Color.Transparent
+        hovered -> if (danger) colors.sealSoft else colors.indigoSoft
+        else -> Color.Transparent
+    }
+    Row(
+        modifier = Modifier
+            .heightIn(min = 34.dp)
+            .clip(shape)
+            .background(background)
+            .border(
+                width = if (focused && enabled) 2.dp else 0.dp,
+                color = if (focused && enabled) colors.indigo else Color.Transparent,
+                shape = shape,
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+            )
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+            .semantics { this.contentDescription = contentDescription }
+            .padding(horizontal = 9.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = label,
+            style = BaimiaoType.labelMedium,
+            color = tint,
+            maxLines = 1,
+        )
     }
 }
