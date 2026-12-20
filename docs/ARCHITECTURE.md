@@ -63,8 +63,8 @@ src/preview/resources/       演示 WebP（12 张）与 META-INF/services/com.ba
 
 `build.gradle.kts` 读取 `-Pbaimiao.edition`（默认 `release`，只接受 `release`/`preview`）：
 
-- Release：只编译 `src/main` 与 `src/test`，`app.properties` 展开为 `edition=release`、`displayVersion=0.3.0`，包名 `Baimiao`。
-- Preview：额外把 `src/preview/kotlin`、`src/preview/resources` 加入 main 源码集，把 `src/previewTest/kotlin` 加入 test 源码集；`app.properties` 展开为 `edition=preview`、`displayVersion=0.3.0-preview`，包名 `BaimiaoPreview`，使用独立 `upgradeUuid`。
+- Release：只编译 `src/main` 与 `src/test`，`app.properties` 展开为 `edition=release`、`displayVersion=0.4.0`，包名 `Baimiao`。
+- Preview：额外把 `src/preview/kotlin`、`src/preview/resources` 加入 main 源码集，把 `src/previewTest/kotlin` 加入 test 源码集；`app.properties` 展开为 `edition=preview`、`displayVersion=0.4.0-preview`，包名 `BaimiaoPreview`，使用独立 `upgradeUuid`。
 
 主工程只定义 SPI 契约 `PreviewSourceProvider`（`createSources`、`configureImageLoader`、`imageRequestHeaders`）、`PreviewSourceDependencies` 与 `PreviewSourceProviderLoader`；Loader 在 `AppInfo.isPreview == false` 时直接返回 null，不读取 ServiceLoader。预览源码集提供 `DesktopPreviewSourceProvider` 与 `META-INF/services/...PreviewSourceProvider`。`SourceRegistry` 再以 `AppInfo.isPreview` 做第二层防御，即使误传 provider 到 Release 也不会注册预览源。
 
@@ -215,8 +215,8 @@ Windows 数据根目录：`%APPDATA%\Baimiao`（macOS `~/Library/Application Sup
 本地不执行任何 Gradle 构建；全部校验在 GitHub Actions `.github/workflows/windows.yml`：
 
 1. `windows-latest` + Temurin 21 + Gradle wrapper 8.10.2。
-2. Release 源码集：`./gradlew test` → `createReleaseDistributable packageReleaseDistributionForCurrentOS` → `verify-edition-isolation.ps1 -Edition release` → 尽力生成 SPDX SBOM → `package-windows.ps1 -Edition release` 生成 `Baimiao-0.3.0-windows-x64-{portable.zip,msi,exe}`、SBOM 副本与 `SHA256SUMS.txt`。
-3. Preview 源码集：`./gradlew clean test -Pbaimiao.edition=preview` → 构建/打包 → `verify-edition-isolation.ps1 -Edition preview` → `package-windows.ps1 -Edition preview` 追加 `Baimiao-0.3.0-preview-windows-x64-{portable.zip,msi,exe}` 并重算 `SHA256SUMS.txt`。
+2. Release 源码集：`./gradlew test` → `createReleaseDistributable packageReleaseDistributionForCurrentOS` → `verify-edition-isolation.ps1 -Edition release` → 尽力生成 SPDX SBOM → `package-windows.ps1 -Edition release` 生成 `Baimiao-0.4.0-windows-x64-{portable.zip,msi,exe}`、SBOM 副本与 `SHA256SUMS.txt`。
+3. Preview 源码集：`./gradlew clean test -Pbaimiao.edition=preview` → 构建/打包 → `verify-edition-isolation.ps1 -Edition preview` → `package-windows.ps1 -Edition preview` 追加 `Baimiao-0.4.0-preview-windows-x64-{portable.zip,msi,exe}` 并重算 `SHA256SUMS.txt`。
 4. 供应链（非 PR，best-effort）：`actions/attest@v4` 生成 provenance 与 SBOM 证明；私有仓库不支持时不影响交付。
 5. 推送 `v*` 标签时在同一 Windows job 内用 `gh release create/upload` 发布 `dist/*`（不依赖 Actions artifact）；`v0.1.0` 等旧标签与资产不覆盖。artifact 上传为尽力而为。
 6. WiX MSI/EXE 的安装器元数据（description/copyright/menuGroup）保持 ASCII，避免 1252 代码页错误；应用 UI 为中文。ProGuard release 保持禁用，避免 jsoup/JNA 反射告警导致构建失败。
