@@ -3,13 +3,18 @@ name: Windows CI
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '要发布的已有 v* 标签（如 v0.4.0）；留空仅运行 CI'
+        required: false
+        type: string
 
 permissions:
   contents: write
+  actions: write
   id-token: write
   attestations: write
 
@@ -25,6 +30,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag }}
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -138,15 +145,20 @@ jobs:
           subject-path: dist/*
           sbom-path: ci-artifacts/Baimiao-windows-x64-sbom.spdx.json
 
-      # ---------- Publishing ----------
-      - name: Publish release assets for version tags
-        if: startsWith(github.ref, 'refs/tags/v')
+      # ---------- Publishing (manual dispatch on a tag or with release_tag) ----------
+      - name: Publish release assets for version tag
+        if: github.event_name == 'workflow_dispatch' && (inputs.release_tag != '' || startsWith(github.ref, 'refs/tags/v'))
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          $tag = "${{ github.ref_name }}"
-          $repo = "${{ github.repository }}"
+          $tag = if ($env:INPUT_RELEASE_TAG) { $env:INPUT_RELEASE_TAG.Trim() } else { $env:REF_NAME }
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([-+].*)?$') {
+            throw "Release tag must look like vMAJOR.MINOR.PATCH, got '$tag'"
+          }
+          $repo = $env:GITHUB_REPOSITORY
           $files = @(Get-ChildItem -Path dist -File | Sort-Object Name | ForEach-Object { $_.FullName })
           if ($files.Count -eq 0) { throw "No release assets found in dist" }
           gh release view $tag --repo $repo *> $null
@@ -157,30 +169,19 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Upload Windows artifacts (best effort)
-        if: always()
-        continue-on-error: true
+      # Do not upload dist/* (about 690 MB per run) as Actions artifacts: account-level
+      # artifact/package quota is only 500 MB. Release assets are the delivery channel.
+      - name: Upload test reports on failure
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: baimiao-desktop-windows-x64
-          path: |
-            dist/*
-            ci-artifacts/test-summary-*.md
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Upload test reports (best effort)
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-report
+          name: test-reports-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ci-artifacts/test-report-release
             ci-artifacts/test-report-preview
             ci-artifacts/test-summary-*.md
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 1
 
       - name: Show packaging logs on failure
         if: failure()
@@ -198,3 +199,47 @@ jobs:
               Get-Content -Path $_.FullName -Encoding UTF8
             }
           }
+
+      # Keep at most 2 recent cache entries per Gradle cache family (about <600 MB total)
+      # so setup-gradle's per-run keys cannot grow the repository cache indefinitely.
+      - name: Prune stale Actions caches
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $headers = @{
+            Authorization = "Bearer $env:GH_TOKEN"
+            Accept = 'application/vnd.github+json'
+            'X-GitHub-Api-Version' = '2022-11-28'
+          }
+          $base = "https://api.github.com/repos/$($env:GITHUB_REPOSITORY)/actions/caches"
+          $caches = @()
+          for ($page = 1; $page -le 10; $page++) {
+            $resp = Invoke-RestMethod -Headers $headers -Uri "${base}?per_page=100&page=$page"
+            $batch = @($resp.actions_caches | Where-Object { $_ -ne $null })
+            $caches += $batch
+            if ($batch.Count -lt 100) { break }
+          }
+          $groups = $caches | Group-Object {
+            $k = [string]$_.key
+            $i = $k.IndexOf('-v1')
+            if ($i -ge 0) { $k.Substring(0, $i) } else { $k }
+          }
+          $deleted = 0
+          foreach ($group in $groups) {
+            $ordered = @($group.Group | Sort-Object { [datetime]$_.created_at } -Descending)
+            $keep = @{}
+            $ordered | Select-Object -First 2 | ForEach-Object { $keep[[string]$_.id] = $true }
+            foreach ($c in $ordered) {
+              if ($keep.ContainsKey([string]$c.id)) { continue }
+              try {
+                Invoke-RestMethod -Method Delete -Headers $headers -Uri "$base/$($c.id)"
+                $deleted++
+                Write-Host "Deleted stale cache $($c.id) ($($c.key))"
+              } catch {
+                Write-Warning "Could not delete cache $($c.id): $($_.Exception.Message)"
+              }
+            }
+          }
+          Write-Host "Cache prune complete: $deleted entries removed, $($caches.Count - $deleted) kept."

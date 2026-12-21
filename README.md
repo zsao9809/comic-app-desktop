@@ -26,7 +26,7 @@
 
 - `v0.1.0`、`v0.2.0`、`v0.3.0` 已发布并保留原标签与资产，不被 `0.4.0` 覆盖。
 - `0.4.0` 的正式版与预览版共用 `v0.4.0` Release 标签，各自提供便携 zip、MSI 与 EXE；每次推送与标签触发的 CI 结果、测试数量与发布资产请以 [Actions](https://github.com/zsao9809/comic-app-desktop/actions) 与 [Releases](https://github.com/zsao9809/comic-app-desktop/releases) 为准。
-- 该账号的 Actions artifact 存储配额可能已满，因此 Actions artifact 上传仅作尽力而为；**正式交付以 GitHub Release 资产为准**。测试数量每次 CI 由 `scripts/test-summary.py` 自动写入 Step Summary。
+- CI 不再上传 `dist/*` 安装包为 Actions artifact（单次约 690 MB，会超过账号 500 MB artifact/package 配额）；**正式交付以 GitHub Release 资产为准**。仅失败时上传测试报告 artifact，保留 1 天；测试数量每次 CI 由 `scripts/test-summary.py` 自动写入 Step Summary。Gradle 缓存按前缀每组仅保留最近 2 份。
 
 ## 下载与校验
 
@@ -123,9 +123,9 @@ Get-Content .\SHA256SUMS.txt
 1. **正式版**：`./gradlew --no-daemon --stacktrace test`（默认 release 源码集）→ 发布测试摘要 → `createReleaseDistributable packageReleaseDistributionForCurrentOS` → `verify-edition-isolation.ps1 -Edition release` 扫描应用 JAR 断言无预览类、ServiceLoader 文件、预览端点/密钥与 `jmimg://` 标记 → 尽力生成 SPDX SBOM → `package-windows.ps1 -Edition release` 产出正式版 3 个资产与校验和
 2. **预览版**：`./gradlew --no-daemon --stacktrace clean test -Pbaimiao.edition=preview`（加入 `src/preview` 与 `src/previewTest`）→ 发布测试摘要 → 同样构建并打包 → `verify-edition-isolation.ps1 -Edition preview` 断言预览 provider 与预览类确实存在 → 追加预览版 3 个资产并刷新 `SHA256SUMS.txt`
 3. **供应链**：非 PR 构建尝试 `actions/attest@v4` 生成构建来源与 SBOM 证明（私有仓库可能不支持，设为 `continue-on-error`）；校验 `dist/SHA256SUMS.txt` 与实际文件一致
-4. **发布**：推送 `v*` 标签时直接把 `dist/*` 发布到对应 GitHub Release（使用 tag 自带身份，不覆盖旧版本标签与资产）；Actions artifact 上传为尽力而为
+4. **发布**：`push` 只监听 `main`，`v*` 标签不再自动触发第二条 Windows CI；发布时手动 `workflow_dispatch` 指定 `release_tag`（或从标签 ref 触发），在同一 Windows job 内直接把 `dist/*` 发布到对应 GitHub Release（不覆盖旧版本标签与资产）。`dist/*` 上传为 Actions artifact 的步骤已移除，仅失败时上传测试报告（`retention-days: 1`）。
 
-触发方式：推送到 `main`、提交 Pull Request、手动 `workflow_dispatch`，或推送版本标签（如 `v0.4.0`）。另有每日/手动触发的 [`.github/workflows/live-smoke.yml`](.github/workflows/live-smoke.yml)，在设置 `BAIMIAO_LIVE_SMOKE=1` 时对真实官方源执行最小线上冒烟，普通 CI 中该测试被跳过。
+触发方式：推送到 `main`、提交 Pull Request、手动 `workflow_dispatch`（可填 `release_tag` 发布已有标签，如 `v0.4.0`）。发布命令示例：`gh workflow run windows.yml -R zsao9809/comic-app-desktop -f release_tag=v0.4.0`。另有手动触发的 [`.github/workflows/live-smoke.yml`](.github/workflows/live-smoke.yml)（已移除每日定时计划），在设置 `BAIMIAO_LIVE_SMOKE=1` 时对真实官方源执行最小线上冒烟，普通 CI 中该测试被跳过。
 
 若在允许本地构建的环境中自行开发，可参考以下等价命令（本项目交付过程未在本地执行）：
 
@@ -181,7 +181,7 @@ src/main/resources/legal/           应用内隐私/第三方/OFL 文本
 docs/                               ARCHITECTURE.md、PRIVACY.md、TESTING.md、SYNC_PROTOCOL.md
 scripts/                            Windows 打包、双版本隔离扫描、测试摘要
 .github/workflows/windows.yml       云端双版本测试、打包、隔离扫描、SBOM/证明与发布
-.github/workflows/live-smoke.yml    线上官方源冒烟（每日/手动）
+.github/workflows/live-smoke.yml    线上官方源冒烟（仅手动触发）
 ```
 
 ## 内容源与版权
@@ -201,7 +201,7 @@ scripts/                            Windows 打包、双版本隔离扫描、测
 
 - **代码签名**：当前没有可信 Authenticode 代码签名证书，Windows SmartScreen 可能对安装器/便携包给出未知发布者提示；未伪造签名。CI 仅尽力提供 build provenance/SBOM attestation。
 - **更新检查**：只做 GitHub Releases API 提示与打开浏览器，不做静默下载/安装；仓库若为私有或尚未发布，未认证 API 会返回 404，此时显示可读降级提示与“打开发布页”入口。
-- **Actions artifact 配额**：账号配额可能已满；正式交付依赖 GitHub Release 资产（`dist/*` 在 tag job 内直接上传），artifact 上传仅尽力而为。
+- **Actions 配额与缓存**：账号 artifact/package 共享配额只有 500 MB；CI 不上传 `dist/*` 安装包，正式交付依赖 GitHub Release 资产。仅失败测试报告以 1 天保留上传；Gradle 缓存每组仅保留最近 2 份，避免 10 GB 仓库缓存持续膨胀；Windows job 只在 `main`/PR/手动触发时运行，Live smoke 改为纯手动。
 - **数据同步范围**：WebDAV/导出仅覆盖书架、历史、章节阅读进度三表；搜索记录、设置、主题、默认来源、下载任务与页面、图片缓存、`comic_cache`、成人确认与 WebDAV 配置/凭据不同步；换机后的离线图片需重新下载。
 - **同步为 v1 手动操作**：无后台或定时自动同步，只有点击对应按钮才执行；无客户端加密，同步包是 HTTPS 上的明文 JSON；无 ETag/`If-Match` 并发保护，多设备同时写入时后写覆盖先写，可能丢失先写方改动。
 - **删除与覆盖**：“上传云端”是破坏性操作，会用本地三表覆盖云端并移除云端独有记录（界面二次确认）；无墓碑/删除传播，本机删除或清空三表后，云端旧记录可能在双向同步或下载合并时复活；覆盖导入与清空本地同步数据只影响本机对应范围，详见 [docs/PRIVACY.md](docs/PRIVACY.md)。

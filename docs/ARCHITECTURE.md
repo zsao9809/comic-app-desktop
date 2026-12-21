@@ -218,9 +218,9 @@ Windows 数据根目录：`%APPDATA%\Baimiao`（macOS `~/Library/Application Sup
 2. Release 源码集：`./gradlew test` → `createReleaseDistributable packageReleaseDistributionForCurrentOS` → `verify-edition-isolation.ps1 -Edition release` → 尽力生成 SPDX SBOM → `package-windows.ps1 -Edition release` 生成 `Baimiao-0.4.0-windows-x64-{portable.zip,msi,exe}`、SBOM 副本与 `SHA256SUMS.txt`。
 3. Preview 源码集：`./gradlew clean test -Pbaimiao.edition=preview` → 构建/打包 → `verify-edition-isolation.ps1 -Edition preview` → `package-windows.ps1 -Edition preview` 追加 `Baimiao-0.4.0-preview-windows-x64-{portable.zip,msi,exe}` 并重算 `SHA256SUMS.txt`。
 4. 供应链（非 PR，best-effort）：`actions/attest@v4` 生成 provenance 与 SBOM 证明；私有仓库不支持时不影响交付。
-5. 推送 `v*` 标签时在同一 Windows job 内用 `gh release create/upload` 发布 `dist/*`（不依赖 Actions artifact）；`v0.1.0` 等旧标签与资产不覆盖。artifact 上传为尽力而为。
+5. 发布通过手动 `workflow_dispatch`（`release_tag` 输入或标签 ref）执行，在同一 Windows job 内用 `gh release create/upload` 发布 `dist/*`（不依赖 Actions artifact）；`push.tags` 已移除，避免与 `main` 同提交双跑。`v0.1.0` 等旧标签与资产不覆盖。不写 `dist/*` artifact，仅失败时上传测试报告（保留 1 天）；非 PR job 结束前按 Gradle 缓存前缀仅保留最近 2 份旧缓存，防止 repo cache 持续膨胀。
 6. WiX MSI/EXE 的安装器元数据（description/copyright/menuGroup）保持 ASCII，避免 1252 代码页错误；应用 UI 为中文。ProGuard release 保持禁用，避免 jsoup/JNA 反射告警导致构建失败。
-7. 独立工作流 `.github/workflows/live-smoke.yml` 每日/手动以 `BAIMIAO_LIVE_SMOKE=1` 运行 `OfficialSourcesLiveSmokeTest`（普通 CI 中该测试 skip）。
+7. 独立工作流 `.github/workflows/live-smoke.yml` 仅手动触发，以 `BAIMIAO_LIVE_SMOKE=1` 运行 `OfficialSourcesLiveSmokeTest`（普通 CI 中该测试 skip；`cache-read-only: true` 不新增缓存）。
 
 ## 10. 已知限制
 

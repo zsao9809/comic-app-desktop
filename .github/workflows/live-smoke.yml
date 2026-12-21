@@ -1,8 +1,7 @@
 name: Live source smoke
 
 on:
-  schedule:
-    - cron: '17 3 * * *'
+  # Manual-only: avoids spending Windows runner minutes on a daily schedule.
   workflow_dispatch:
 
 permissions:
@@ -25,6 +24,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
 
       - name: Official sources live smoke
         shell: pwsh
@@ -36,7 +37,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: live-smoke-report
+          name: live-smoke-report-${{ github.run_id }}-${{ github.run_attempt }}
           path: build/reports/tests/test
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 1

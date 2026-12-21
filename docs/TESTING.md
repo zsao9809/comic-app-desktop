@@ -10,7 +10,7 @@
 | Release 打包与隔离 | `./gradlew createReleaseDistributable packageReleaseDistributionForCurrentOS` → `verify-edition-isolation.ps1 -Edition release` → `package-windows.ps1 -Edition release` | 产出正式版资产并扫描 JAR 断言无预览类/端点/ServiceLoader/`jmimg://` |
 | Preview | `./gradlew --no-daemon --stacktrace clean test -Pbaimiao.edition=preview` | 额外编译 `src/preview` 与 `src/previewTest`；`test-summary.py --include-preview --label "Preview edition"` |
 | Preview 打包与隔离 | 构建/打包 `-Pbaimiao.edition=preview` → `verify-edition-isolation.ps1 -Edition preview` → `package-windows.ps1 -Edition preview` | 断言预览 provider/类存在，追加预览资产并刷新 `SHA256SUMS.txt` |
-| 线上冒烟（可选） | `BAIMIAO_LIVE_SMOKE=1 ./gradlew test --tests "com.baimiao.desktop.live.OfficialSourcesLiveSmokeTest"` | 仅在 `live-smoke.yml` 每日/手动触发；普通 CI 中 `assumeTrue` 跳过 |
+| 线上冒烟（可选） | `BAIMIAO_LIVE_SMOKE=1 ./gradlew test --tests "com.baimiao.desktop.live.OfficialSourcesLiveSmokeTest"` | 仅在 `live-smoke.yml` 手动触发；普通 CI 中 `assumeTrue` 跳过 |
 
 CI 还会运行脚本校验 `dist/SHA256SUMS.txt` 与实际文件一致，并尽力执行 `actions/attest@v4`（`continue-on-error`，私有仓库可能不支持）。
 
@@ -47,7 +47,7 @@ CI 还会运行脚本校验 `dist/SHA256SUMS.txt` 与实际文件一致，并尽
 
 1. 统计对应源码集（Release 只 `src/test`；Preview 加 `src/previewTest`）声明的 `@Test` 数量、测试类数与分区；
 2. 解析 JUnit XML（`build/test-results/test/TEST-*.xml`）得到实际执行数、失败、错误、跳过数；
-3. 写入 GitHub Actions Step Summary 与 `ci-artifacts/test-summary-{release,preview}.md`，并尽力上传 `test-report` artifact。
+3. 写入 GitHub Actions Step Summary 与 `ci-artifacts/test-summary-{release,preview}.md`；仅当 job 失败时上传测试报告 artifact（保留 1 天），不上传 `dist/*` 安装包 artifact。
 
 因此不要手写“最新测试数量”到文档中；以最近一次 [Actions](https://github.com/zsao9809/comic-app-desktop/actions) 的 `Test summary` 为准。
 
@@ -60,8 +60,15 @@ CI 还会运行脚本校验 `dist/SHA256SUMS.txt` 与实际文件一致，并尽
 - Release 与 Preview 两套 `test` 全部通过，测试摘要无失败/错误；
 - 两套发行构建生成 app-image、MSI、EXE，`package-windows.ps1` 产出 6 个版本化资产 + SBOM + 一致的 `SHA256SUMS.txt`；
 - `verify-edition-isolation.ps1 -Edition release` 无违规且无预览类/服务文件；`-Edition preview` 确认预览 provider 与类存在；
-- tag 触发的 Release 包含正式版与预览版的 `{msi,exe,portable.zip}`、`Baimiao-windows-x64-sbom.spdx.json` 与 `SHA256SUMS.txt`，GitHub 资产摘要与 `SHA256SUMS.txt` 一致；
-- 旧版本标签（如 `v0.1.0`）及资产保持不变。
+- 发布通过手动 `workflow_dispatch`（`release_tag=vX.Y.Z` 或标签 ref）执行一次，不再因 `main` 与 `v*` 同提交双跑而消耗双倍 Windows 分钟；Release 包含正式版与预览版的 `{msi,exe,portable.zip}`、`Baimiao-windows-x64-sbom.spdx.json` 与 `SHA256SUMS.txt`，GitHub 资产摘要与 `SHA256SUMS.txt` 一致；
+- 旧版本标签（如 `v0.1.0`）及资产保持不变；
+- 每次非 PR Windows job 结束后清理旧 Actions caches（每个 Gradle 缓存前缀保留最近 2 份）；失败测试报告 artifact 保留 1 天；`live-smoke.yml` 仅手动触发。
+
+## Actions 存储与配额维护
+
+- 账号级私有仓库共享配额为 500 MB（Actions artifacts + Packages）；Release 资产不计入该 artifact 上传配额。不要在 CI 中把 `dist/*` 安装包上传为 artifact；正式交付走 Release。成功构建不产生 artifact，失败测试报告保留 1 天。
+- 仓库 Actions cache 上限 10 GB；`windows.yml` 每次非 PR job 结束前按 Gradle 缓存族（`gradle-dependencies`、`gradle-transforms`、`gradle-wrapper-zips`、`gradle-home` 等）各保留最近 2 份。需要全量清理时使用有 `actions:write` 权限的令牌：`gh cache delete --all -R zsao9809/comic-app-desktop`（或网页 Settings → Actions → Caches 逐个删除后复核 `GET /repos/.../actions/cache/usage`）。
+- 发布仅通过一次手动 `workflow_dispatch`（`release_tag` 或标签 ref）执行，避免 `main` 与 `v*` 标签同提交双跑；`live-smoke.yml` 仅手动触发。计算配额耗尽时先改工作流/清理存储，不要循环重跑或重复 dispatch。
 
 ## 未自动化 / 手工验证建议
 
