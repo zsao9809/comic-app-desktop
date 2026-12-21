@@ -19,7 +19,8 @@ permissions:
   attestations: write
 
 concurrency:
-  group: windows-ci-${{ github.ref }}
+  # Keep manual release dispatches on main from being cancelled by a concurrent main push.
+  group: windows-ci-${{ github.ref }}-${{ github.event_name }}-${{ inputs.release_tag || '' }}
   cancel-in-progress: true
 
 jobs:
