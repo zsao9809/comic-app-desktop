@@ -409,7 +409,11 @@ class MangaDexSourceTest {
         val oversized = assertSourceError(SourceException.Parse::class.java) {
             oversizedClient.awaitSourceText(request)
         }
-        assertTrue(oversized.cause?.message.orEmpty().contains("exceeds"))
+        val oversizedCause = oversized.cause
+        assertTrue(
+            "Expected oversize cause containing 'exceeds', got ${oversizedCause?.let { "${it::class.qualifiedName}: ${it.message}" }}",
+            oversizedCause?.message.orEmpty().contains("exceeds"),
+        )
         assertTrue("Read ${limitedSource.bytesRead}", limitedSource.bytesRead <= 16L * 1024L * 1024L + 8192L)
 
         val hugeErrorSource = TrackingSource(totalBytes = Long.MAX_VALUE)
