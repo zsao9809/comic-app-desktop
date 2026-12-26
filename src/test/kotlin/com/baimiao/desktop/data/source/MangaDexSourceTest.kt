@@ -412,8 +412,11 @@ class MangaDexSourceTest {
         val oversizedCause = oversized.cause
         val causeChain = generateSequence(oversized as Throwable?) { it.cause }
             .joinToString(" <- ") { "${it::class.qualifiedName}: ${it.message}" }
+        val stackHint = generateSequence(oversized as Throwable?) { it.cause }
+            .flatMap { it.stackTrace.take(5).asSequence() }
+            .joinToString(" | ") { it.toString() }
         assertTrue(
-            "Expected oversize cause containing 'exceeds', chain=$causeChain bytesRead=${limitedSource.bytesRead}",
+            "Expected oversize cause containing 'exceeds', chain=$causeChain bytesRead=${limitedSource.bytesRead} stack=$stackHint",
             oversizedCause?.message.orEmpty().contains("exceeds"),
         )
         assertTrue("Read ${limitedSource.bytesRead}", limitedSource.bytesRead <= 16L * 1024L * 1024L + 8192L)
