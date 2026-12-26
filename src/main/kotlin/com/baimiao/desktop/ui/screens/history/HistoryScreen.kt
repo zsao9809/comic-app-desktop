@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
@@ -60,6 +60,7 @@ import com.baimiao.desktop.core.model.SourceErrorMessages
 import com.baimiao.desktop.data.db.HistoryItem
 import com.baimiao.desktop.ui.components.BaimiaoButton
 import com.baimiao.desktop.ui.components.BaimiaoConfirmDialog
+import com.baimiao.desktop.ui.components.BaimiaoScrollableLazyColumn
 import com.baimiao.desktop.ui.components.EmptyState
 import com.baimiao.desktop.ui.components.ErrorState
 import com.baimiao.desktop.ui.components.Hairline
@@ -121,6 +122,7 @@ fun HistoryScreen(
     var busy by remember { mutableStateOf(false) }
     var clearAllOpen by remember { mutableStateOf(false) }
     var clearTarget by remember { mutableStateOf<HistoryItem?>(null) }
+    val listState = rememberLazyListState()
 
     LaunchedEffect(reloadTick) {
         loading = true
@@ -271,7 +273,8 @@ fun HistoryScreen(
                         }
                         else -> {
                             val groups = history.groupBy { Formatters.dayGroup(it.updatedAt) }
-                            LazyColumn(
+                            BaimiaoScrollableLazyColumn(
+                                state = listState,
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 4.dp, bottom = 36.dp),
                             ) {
@@ -352,12 +355,15 @@ private fun HistoryRow(
     val colors = BaimiaoTheme.colors
     val title = item.comicTitle.ifBlank { HistoryStrings.untitled }
     val chapter = Formatters.chapterLabel(item.chapterTitle, item.chapterNumber).ifBlank { HistoryStrings.untitledChapter }
-    val progress = if (item.pageCount > 0) {
-        "${Formatters.pageLabel(item.pageIndex, item.pageCount)} · ${Formatters.historyTime(item.updatedAt)}"
+    val pageSummary = if (item.pageCount > 0) {
+        Formatters.pageLabel(item.pageIndex, item.pageCount)
     } else {
-        "${HistoryStrings.noPageRecorded} · ${Formatters.historyTime(item.updatedAt)}"
+        HistoryStrings.noPageRecorded
     }
-    val description = "《$title》，$chapter，$progress，点击继续阅读"
+    // The day-group heading already shows 今天/昨天/date, so rows only add the clock visually.
+    val progress = "$pageSummary · ${Formatters.historyClockTime(item.updatedAt)}"
+    // Keep the full relative day in the accessibility label for standalone row focus.
+    val description = "《$title》，$chapter，$pageSummary，${Formatters.dateTimeCn(item.updatedAt)}，点击继续阅读"
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()

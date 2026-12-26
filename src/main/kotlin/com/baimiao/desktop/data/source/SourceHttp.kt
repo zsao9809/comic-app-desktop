@@ -16,7 +16,13 @@ import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.time.DateTimeException
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -49,6 +55,11 @@ fun defaultSourceHttpClient(userAgent: String = DEFAULT_USER_AGENT): OkHttpClien
         }
         .build()
 
+private const val MAX_SOURCE_BODY_BYTES = 16L * 1024L * 1024L
+private const val ERROR_BODY_SNIPPET_BYTES = 4L * 1024L
+private const val MAX_ERROR_SNIPPET_CHARS = 512
+private const val MAX_RETRY_AFTER_SECONDS = 300L
+
 /**
  * Executes an OkHttp call without blocking a coroutine thread; cancellation cancels the HTTP call.
  * HTTP failures are mapped to [SourceException] so business errors never look like empty pages.
@@ -66,24 +77,74 @@ suspend fun OkHttpClient.awaitSourceText(request: Request): String =
             override fun onResponse(call: Call, response: Response) {
                 try {
                     response.use { resp ->
-                        val body = resp.body?.string().orEmpty()
-                        if (!resp.isSuccessful) {
-                            val error: SourceException = when (resp.code) {
-                                404 -> SourceException.NotFound()
-                                429 -> SourceException.RateLimited(resp.header("Retry-After")?.trim()?.toLongOrNull())
-                                else -> SourceException.Http(resp.code, body.take(512).takeIf { it.isNotBlank() })
+                        val code = resp.code
+                        val successful = resp.isSuccessful
+                        val retryAfter = resp.header("Retry-After")
+                        if (!successful) {
+                            val snippet = try {
+                                val bounded = readBoundedBody(
+                                    body = resp.body,
+                                    maxBytes = ERROR_BODY_SNIPPET_BYTES,
+                                    keepPartial = true,
+                                )
+                                bounded.text.take(MAX_ERROR_SNIPPET_CHARS).takeIf { it.isNotBlank() }
+                            } catch (_: CancellationException) {
+                                if (!continuation.isActive) return
+                                null
+                            } catch (_: Throwable) {
+                                null
+                            }
+                            val error: SourceException = when (code) {
+                                404, 410 -> SourceException.NotFound()
+                                429 -> SourceException.RateLimited(parseRetryAfterSeconds(retryAfter))
+                                else -> SourceException.Http(code, snippet)
                             }
                             if (continuation.isActive) continuation.resumeWithException(error)
                             return
                         }
-                        if (body.isBlank()) {
-                            if (continuation.isActive) continuation.resumeWithException(SourceException.Parse())
+
+                        val bounded = try {
+                            readBoundedBody(
+                                body = resp.body,
+                                maxBytes = MAX_SOURCE_BODY_BYTES,
+                                keepPartial = false,
+                            )
+                        } catch (cancelled: CancellationException) {
+                            if (continuation.isActive) continuation.resumeWithException(SourceException.Cancelled())
+                            return
+                        } catch (io: IOException) {
+                            if (!continuation.isActive) return
+                            val error = if (io is InterruptedIOException) {
+                                SourceException.Timeout(io)
+                            } else {
+                                SourceException.Parse(io)
+                            }
+                            continuation.resumeWithException(error)
+                            return
+                        } catch (t: Throwable) {
+                            if (!continuation.isActive) return
+                            continuation.resumeWithException(SourceException.Parse(t))
                             return
                         }
-                        if (continuation.isActive) continuation.resume(body)
+                        if (!continuation.isActive) return
+                        if (bounded.oversized) {
+                            continuation.resumeWithException(
+                                SourceException.Parse(
+                                    IOException("Response body exceeds $MAX_SOURCE_BODY_BYTES bytes"),
+                                ),
+                            )
+                            return
+                        }
+                        if (bounded.text.isBlank()) {
+                            continuation.resumeWithException(SourceException.Parse())
+                            return
+                        }
+                        continuation.resume(bounded.text)
                     }
                 } catch (cancelled: CancellationException) {
                     if (continuation.isActive) continuation.resumeWithException(SourceException.Cancelled())
+                } catch (source: SourceException) {
+                    if (continuation.isActive) continuation.resumeWithException(source)
                 } catch (io: IOException) {
                     if (continuation.isActive) continuation.resumeWithException(io.asSourceException())
                 } catch (t: Throwable) {
@@ -92,6 +153,52 @@ suspend fun OkHttpClient.awaitSourceText(request: Request): String =
             }
         })
     }
+
+private class BoundedBody(val text: String, val oversized: Boolean)
+
+private fun readBoundedBody(body: ResponseBody?, maxBytes: Long, keepPartial: Boolean): BoundedBody {
+    if (body == null) return BoundedBody("", false)
+    val limit = maxBytes + 1L
+    val out = ByteArrayOutputStream()
+    val chunk = ByteArray(8 * 1024)
+    val input = body.byteStream()
+    var total = 0L
+    while (total < limit) {
+        val want = minOf(chunk.size.toLong(), limit - total).toInt()
+        val read = input.read(chunk, 0, want)
+        if (read == -1) break
+        if (read == 0) continue
+        out.write(chunk, 0, read)
+        total += read
+    }
+    val oversized = total > maxBytes
+    if (oversized && !keepPartial) return BoundedBody("", true)
+    val bytes = out.toByteArray()
+    val usable = if (oversized) bytes.copyOf(maxBytes.toInt()) else bytes
+    val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+    return BoundedBody(String(usable, charset), oversized)
+}
+
+/**
+ * Parses `Retry-After` as delta-seconds or an HTTP-date (IMF-fixdate/RFC 1123), clamped to 0..300s.
+ * Returns null when the header is missing or unparseable.
+ */
+internal fun parseRetryAfterSeconds(header: String?, nowMillis: Long = System.currentTimeMillis()): Long? {
+    val raw = header?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+    raw.toLongOrNull()?.let { return it.coerceIn(0L, MAX_RETRY_AFTER_SECONDS) }
+    if (raw.all { it.isDigit() }) return MAX_RETRY_AFTER_SECONDS
+    if (raw.length > 1 && raw[0] == '-' && raw.substring(1).all { it.isDigit() }) return 0L
+    if (raw.length > 1 && raw[0] == '+' && raw.substring(1).all { it.isDigit() }) return MAX_RETRY_AFTER_SECONDS
+    val targetMillis = try {
+        ZonedDateTime.parse(raw, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()
+    } catch (_: DateTimeException) {
+        return null
+    }
+    val delta = targetMillis - nowMillis
+    if (delta <= 0L) return 0L
+    return ((delta + 999L) / 1000L).coerceAtMost(MAX_RETRY_AFTER_SECONDS)
+}
 
 /** Maps JSON decoder failures and guards a source call with the shared exception taxonomy. */
 suspend fun <T> guardedSource(block: suspend () -> T): T {

@@ -74,6 +74,7 @@ import com.baimiao.desktop.data.db.BookshelfItem
 import com.baimiao.desktop.data.db.BookshelfSort
 import com.baimiao.desktop.data.db.HistoryItem
 import com.baimiao.desktop.ui.components.BaimiaoButton
+import com.baimiao.desktop.ui.components.BaimiaoScrollableLazyGrid
 import com.baimiao.desktop.ui.components.BrandMark
 import com.baimiao.desktop.ui.components.EmptyState
 import com.baimiao.desktop.ui.components.ErrorState
@@ -514,11 +515,12 @@ private fun HomeFeedList(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyVerticalGrid(
+    BaimiaoScrollableLazyGrid(
         columns = DesktopGridColumns,
-        modifier = modifier.testTag("home_grid"),
         state = gridState,
-        contentPadding = PaddingValues(top = 16.dp, bottom = 40.dp),
+        modifier = modifier,
+        contentModifier = Modifier.testTag("home_grid"),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 40.dp, end = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(DesktopGridGap),
         verticalArrangement = Arrangement.spacedBy(DesktopGridRowGap),
     ) {
@@ -903,7 +905,7 @@ private fun HomeSkeleton(modifier: Modifier = Modifier) {
     LazyVerticalGrid(
         columns = DesktopGridColumns,
         modifier = modifier.semantics { contentDescription = HomeStrings.SKELETON_DESCRIPTION },
-        contentPadding = PaddingValues(top = 16.dp, bottom = 40.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 40.dp, end = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(DesktopGridGap),
         verticalArrangement = Arrangement.spacedBy(DesktopGridRowGap),
         userScrollEnabled = false,

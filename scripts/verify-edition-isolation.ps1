@@ -37,8 +37,16 @@ $previewStringMarkers = @(
     "311s.com",
     "5um.net",
     "v4api.zaimanhua.com",
+    "v3api.zaimanhua.com",
     "api.copy4000.com",
+    "api.copy202601.com",
+    "api.copy202602.com",
+    "api.manga2026.xyz",
+    "api.mangacopy.com",
     "copy4000.com",
+    "copy202601.com",
+    "copy202602.com",
+    "mangacopy.com",
     "mangafunb.fun"
 )
 $serviceEntry = "META-INF/services/com.baimiao.desktop.data.source.PreviewSourceProvider"

@@ -245,6 +245,99 @@ class DongmanSourceTest {
     }
 
     @Test
+    fun `blank and blocked ranking pages throw parse and are not cached`() = runBlocking {
+        server.enqueue(MockResponse().setBody("<html><head><title>Just a moment...</title></head><body>Checking your browser</body></html>"))
+        assertSourceError(SourceException.Parse::class.java) { source.popular(10, 0) }
+        server.enqueue(MockResponse().setBody("""<ul class="card_list"></ul>"""))
+        assertSourceError(SourceException.Parse::class.java) { source.popular(10, 0) }
+        server.enqueue(MockResponse().setBody(rankingHtml))
+        val page = source.popular(10, 0)
+        assertEquals(listOf("42", "43"), page.items.map { it.id })
+        assertEquals(3, server.requestCount)
+        Unit
+    }
+
+    @Test
+    fun `deleted and generic error detail pages throw and are not cached`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """<html><head><title>404 - 咚漫</title></head><body><div class="error">该作品已删除</div></body></html>""",
+            ),
+        )
+        assertSourceError(SourceException.NotFound::class.java) { source.detail("42") }
+        server.enqueue(MockResponse().setBody("""<html><head><title>咚漫</title></head><body>请登录</body></html>"""))
+        assertSourceError(SourceException.Parse::class.java) { source.detail("42") }
+        server.enqueue(MockResponse().setBody(detailHtml))
+        val comic = source.detail("42")
+        assertEquals("星海", comic.title)
+        assertEquals(3, server.requestCount)
+        Unit
+    }
+
+    @Test
+    fun `invalid numeric ids fail before network`() = runBlocking {
+        assertSourceError(SourceException.NotFound::class.java) { source.detail("abc") }
+        assertSourceError(SourceException.NotFound::class.java) { source.chapters("0", 0, 10) }
+        assertSourceError(SourceException.NotFound::class.java) { source.pages("abc:1") }
+        assertSourceError(SourceException.NotFound::class.java) { source.pages("42:abc") }
+        assertSourceError(SourceException.NotFound::class.java) { source.pages("42:0") }
+        assertEquals(0, server.requestCount)
+        Unit
+    }
+
+    @Test
+    fun `search advances by raw rows and dedupes across pages`() = runBlocking {
+        server.enqueue(
+            json("""{"total":5,"titleList":[{"titleNo":0,"title":"无效"},{"titleNo":1,"title":"一"}]}"""),
+        )
+        server.enqueue(
+            json("""{"total":5,"titleList":[{"titleNo":2,"title":"二"},{"titleNo":1,"title":"一"}]}"""),
+        )
+        val page = source.search(SearchFilters(query = "星"), limit = 2, offset = 0)
+        assertEquals(listOf("1", "2"), page.items.map { it.id })
+        assertEquals(5, page.total)
+        assertEquals(2, page.nextOffset)
+        assertTrue(page.hasMore)
+        val first = server.takeRequest().body.readUtf8()
+        val second = server.takeRequest().body.readUtf8()
+        assertTrue(first.contains("start=1"))
+        assertTrue(second.contains("start=3"))
+    }
+
+    @Test
+    fun `search stops when upstream repeats rows or has no valid rows`() = runBlocking {
+        server.enqueue(json("""{"total":10,"titleList":[{"titleNo":1,"title":"一"}]}"""))
+        server.enqueue(json("""{"total":10,"titleList":[{"titleNo":1,"title":"一"}]}"""))
+        val repeated = source.search(SearchFilters(query = "星"), limit = 5, offset = 0)
+        assertEquals(listOf("1"), repeated.items.map { it.id })
+        assertEquals(10, repeated.total)
+        assertFalse(repeated.hasMore)
+        assertEquals(2, server.requestCount)
+
+        server.enqueue(json("""{"total":10,"titleList":[{"titleNo":0,"title":"无效"}]}"""))
+        val invalidOnly = source.search(SearchFilters(query = "星"), limit = 5, offset = 0)
+        assertTrue(invalidOnly.items.isEmpty())
+        assertFalse(invalidOnly.hasMore)
+        assertEquals(3, server.requestCount)
+        Unit
+    }
+
+    @Test
+    fun `pages extract normalized viewer urls from single quotes and relative paths`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """<script>var imageList = [{'url':'https:\/\/cdn.dongmanmanhua.cn\/1.jpg'},{'url':'\/2.jpg'}];</script>""",
+            ),
+        )
+        val pages = source.pages("42:2", dataSaver = false)
+        assertEquals(
+            listOf("https://cdn.dongmanmanhua.cn/1.jpg", "https://cdn.dongmanmanhua.cn/2.jpg"),
+            pages.map { it.imageUrl },
+        )
+        Unit
+    }
+
+    @Test
     fun `cancelling in-flight request is prompt`() = runBlocking {
         server.enqueue(MockResponse().setBody(rankingHtml).setBodyDelay(2, java.util.concurrent.TimeUnit.SECONDS))
         val sourceForCancel = DongmanSource(defaultSourceHttpClient(), server.url("/").toString().trimEnd('/'))

@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.selectable
@@ -72,6 +71,7 @@ import com.baimiao.desktop.data.db.BookshelfSort
 import com.baimiao.desktop.ui.components.BaimiaoButton
 import com.baimiao.desktop.ui.components.BaimiaoChoiceChip
 import com.baimiao.desktop.ui.components.BaimiaoConfirmDialog
+import com.baimiao.desktop.ui.components.BaimiaoScrollableLazyGrid
 import com.baimiao.desktop.ui.components.EmptyState
 import com.baimiao.desktop.ui.components.ErrorState
 import com.baimiao.desktop.ui.components.Hairline
@@ -574,11 +574,12 @@ fun BookshelfScreen(
                             }
                         }
                         else -> {
-                            LazyVerticalGrid(
+                            BaimiaoScrollableLazyGrid(
                                 columns = DesktopGridColumns,
                                 state = gridState,
-                                modifier = Modifier.fillMaxSize().testTag("bookshelf_grid"),
-                                contentPadding = PaddingValues(top = 14.dp, bottom = 32.dp),
+                                modifier = Modifier.fillMaxSize(),
+                                contentModifier = Modifier.testTag("bookshelf_grid"),
+                                contentPadding = PaddingValues(top = 14.dp, bottom = 32.dp, end = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(DesktopGridGap),
                                 verticalArrangement = Arrangement.spacedBy(DesktopGridRowGap),
                             ) {

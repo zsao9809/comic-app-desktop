@@ -5,8 +5,14 @@ import com.baimiao.desktop.core.model.Comic
 import com.baimiao.desktop.core.model.ContentRating
 import com.baimiao.desktop.core.model.PublicationStatus
 import com.baimiao.desktop.core.model.SourceTag
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import org.jsoup.parser.Parser
+import java.time.DateTimeException
+import java.time.Instant
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
-import java.time.format.DateTimeParseException
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 
 class MangaDexMapper(private val sourceId: String = "mangadex") {
 
@@ -26,12 +32,11 @@ class MangaDexMapper(private val sourceId: String = "mangadex") {
         val author = relationshipNames(dto, "author")
         val artist = relationshipNames(dto, "artist")
         val coverFileName = dto.relationships
-            .firstOrNull { it.type == "cover_art" }
-            ?.attributes
-            ?.fileName
-        val coverUrl = coverFileName
-            ?.takeIf { it.isNotBlank() }
-            ?.let { "https://uploads.mangadex.org/covers/${dto.id}/$it.512.jpg" }
+            .asSequence()
+            .filter { it.type == "cover_art" }
+            .mapNotNull { it.attributes?.fileName?.trim()?.takeIf(String::isNotEmpty) }
+            .firstOrNull()
+        val coverUrl = coverFileName?.let { coverUrl(dto.id, it) }
 
         return Comic(
             sourceId = sourceId,
@@ -80,7 +85,7 @@ class MangaDexMapper(private val sourceId: String = "mangadex") {
             volume = attr.volume?.takeIf { it.isNotBlank() },
             language = attr.translatedLanguage,
             pageCount = attr.pages,
-            publishedAt = parseTimestamp(attr.readableAt ?: attr.publishAt),
+            publishedAt = parseTimestamp(attr.readableAt?.takeIf { it.isNotBlank() } ?: attr.publishAt),
             scanlationGroup = group,
             externalUrl = attr.externalUrl,
         )
@@ -114,6 +119,16 @@ class MangaDexMapper(private val sourceId: String = "mangadex") {
         .joinToString(", ")
         .takeIf { it.isNotBlank() }
 
+    private fun coverUrl(mangaId: String, fileName: String): String? {
+        if (mangaId.isBlank()) return null
+        val base = "https://uploads.mangadex.org/covers/".toHttpUrlOrNull() ?: return null
+        return base.newBuilder()
+            .addPathSegment(mangaId)
+            .addPathSegment("$fileName.512.jpg")
+            .build()
+            .toString()
+    }
+
     private fun tagLabel(attributes: MdTagAttributesDto): String? =
         attributes.name.localizedStrict(CHINESE_KEYS)
             ?: MangaDexTagNames.forTag(attributes.name["en"])
@@ -130,26 +145,34 @@ class MangaDexMapper(private val sourceId: String = "mangadex") {
     private fun Map<String, String>.localized(): String? =
         localizedStrict(LOCALIZED_KEYS) ?: entries.firstOrNull { it.value.isNotBlank() }?.value
 
-    private fun plainDescription(raw: String): String = raw
-        .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
-        .replace(Regex("</p>", RegexOption.IGNORE_CASE), "\n")
-        .replace(Regex("<[^>]+>"), "")
-        .replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace(Regex("\\n{3,}"), "\n\n")
-        .trim()
+    private fun plainDescription(raw: String): String {
+        val withBreaks = raw
+            .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("</p\\s*>", RegexOption.IGNORE_CASE), "\n")
+        val stripped = withBreaks.replace(Regex("<[^>]+>"), "")
+        return Parser.unescapeEntities(stripped, false)
+            .replace('\u00A0', ' ')
+            .replace(Regex("\\n{3,}"), "\n\n")
+            .trim()
+    }
 
     private fun parseTimestamp(raw: String?): Long? {
-        val value = raw?.takeIf { it.isNotBlank() } ?: return null
-        return try {
-            OffsetDateTime.parse(value).toInstant().toEpochMilli()
-        } catch (_: DateTimeParseException) {
+        val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        parseTime { OffsetDateTime.parse(value).toInstant().toEpochMilli() }?.let { return it }
+        parseTime { Instant.parse(value).toEpochMilli() }?.let { return it }
+        parseTime { ZonedDateTime.parse(value).toInstant().toEpochMilli() }?.let { return it }
+        parseTime { LocalDateTime.parse(value).toInstant(ZoneOffset.UTC).toEpochMilli() }?.let { return it }
+        return null
+    }
+
+    private fun parseTime(block: () -> Long): Long? =
+        try {
+            block()
+        } catch (_: DateTimeException) {
+            null
+        } catch (_: ArithmeticException) {
             null
         }
-    }
 
     private companion object {
         val CHINESE_KEYS = listOf("zh", "zh-hans", "zh-cn", "zh-hant", "zh-hk", "zh-tw")

@@ -4,7 +4,7 @@
 
 白描桌面版把发现、追更、离线下载与沉浸阅读收进一本安静的书里：没有账号，没有广告，没有社交信息流，也没有统计或崩溃分析 SDK。桌面版相对手机端只强不弱：手机端的发现/首页/搜索筛选/详情/书架/历史/阅读器/下载/设置能力已对齐，并补充了桌面侧的托盘后台下载、目录与筛选、批量已读、来源测速、更新提示、亮度与捏合缩放等能力。可选的手动 WebDAV 三表同步（书架、历史、章节阅读进度）默认关闭，仅在你自行配置服务器并主动点击操作时运行；不自动同步，也不上传搜索记录、设置、下载、图片缓存或成人确认。
 
-`0.4.0` 提供两个**显式构建、编译期隔离**的版本：
+`0.5.0` 提供两个**显式构建、编译期隔离**的版本：
 
 | 版本 | 包名 / 可执行文件 | 内容源 | 安装身份 |
 | --- | --- | --- | --- |
@@ -15,7 +15,7 @@
 
 ## 当前状态
 
-- 版本：`0.4.0`
+- 版本：`0.5.0`
 - 平台：Windows 10/11 x64（安装包 MSI / EXE，另提供自带运行时的便携 zip）
 - 构建方式：**只通过 GitHub Actions 云端构建**（`windows-latest`），本地不执行 Gradle 构建
 - 正式版：仅咚漫、MangaDex；预览版：额外包含 5 个预览源
@@ -24,30 +24,30 @@
 
 ### 发布验证
 
-- `v0.1.0`、`v0.2.0`、`v0.3.0` 已发布并保留原标签与资产，不被 `0.4.0` 覆盖。
-- `0.4.0` 的正式版与预览版共用 `v0.4.0` Release 标签，各自提供便携 zip、MSI 与 EXE；每次推送与标签触发的 CI 结果、测试数量与发布资产请以 [Actions](https://github.com/zsao9809/comic-app-desktop/actions) 与 [Releases](https://github.com/zsao9809/comic-app-desktop/releases) 为准。
+- `v0.1.0`、`v0.2.0`、`v0.3.0`、`v0.4.0` 已发布并保留原标签与资产，不被 `0.5.0` 覆盖。
+- `0.5.0` 的正式版与预览版共用 `v0.5.0` Release 标签，各自提供便携 zip、MSI 与 EXE；每次推送与手动发布触发的 CI 结果、测试数量与发布资产请以 [Actions](https://github.com/zsao9809/comic-app-desktop/actions) 与 [Releases](https://github.com/zsao9809/comic-app-desktop/releases) 为准。
 - CI 不再上传 `dist/*` 安装包为 Actions artifact（单次约 690 MB，会超过账号 500 MB artifact/package 配额）；**正式交付以 GitHub Release 资产为准**。仅失败时上传测试报告 artifact，保留 1 天；测试数量每次 CI 由 `scripts/test-summary.py` 自动写入 Step Summary。Gradle 缓存按前缀每组仅保留最近 2 份。
 
 ## 下载与校验
 
-从 [Releases](https://github.com/zsao9809/comic-app-desktop/releases) 下载 `v0.4.0`：
+从 [Releases](https://github.com/zsao9809/comic-app-desktop/releases) 下载 `v0.5.0`：
 
 | 文件 | 说明 |
 | --- | --- |
-| `Baimiao-0.4.0-windows-x64.msi` | 正式版 Windows 安装包（WiX / jpackage） |
-| `Baimiao-0.4.0-windows-x64.exe` | 正式版 Windows 可执行安装包（jpackage） |
-| `Baimiao-0.4.0-windows-x64-portable.zip` | 正式版便携包，解压后运行顶层 `Baimiao.exe`，无需另装 Java |
-| `Baimiao-0.4.0-preview-windows-x64.msi` | 预览版安装包（`BaimiaoPreview`） |
-| `Baimiao-0.4.0-preview-windows-x64.exe` | 预览版可执行安装包 |
-| `Baimiao-0.4.0-preview-windows-x64-portable.zip` | 预览版便携包，解压后运行顶层 `BaimiaoPreview.exe` |
+| `Baimiao-0.5.0-windows-x64.msi` | 正式版 Windows 安装包（WiX / jpackage） |
+| `Baimiao-0.5.0-windows-x64.exe` | 正式版 Windows 可执行安装包（jpackage） |
+| `Baimiao-0.5.0-windows-x64-portable.zip` | 正式版便携包，解压后运行顶层 `Baimiao.exe`，无需另装 Java |
+| `Baimiao-0.5.0-preview-windows-x64.msi` | 预览版安装包（`BaimiaoPreview`） |
+| `Baimiao-0.5.0-preview-windows-x64.exe` | 预览版可执行安装包 |
+| `Baimiao-0.5.0-preview-windows-x64-portable.zip` | 预览版便携包，解压后运行顶层 `BaimiaoPreview.exe` |
 | `Baimiao-windows-x64-sbom.spdx.json` | 正式版 app-image 的 SPDX SBOM（仅 CI 非 PR 构建尽力生成） |
 | `SHA256SUMS.txt` | 与上述全部资产文件名一致的 SHA-256 校验和 |
 
 在 PowerShell 中校验：
 
 ```powershell
-Get-FileHash .\Baimiao-0.4.0-windows-x64.msi -Algorithm SHA256
-Get-FileHash .\Baimiao-0.4.0-preview-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Baimiao-0.5.0-windows-x64.msi -Algorithm SHA256
+Get-FileHash .\Baimiao-0.5.0-preview-windows-x64-portable.zip -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -62,15 +62,15 @@ Get-Content .\SHA256SUMS.txt
 | 作品详情 | 靛蓝封面页头、封面/标题/作者/简介/状态/标签/来源；加入/移出书架；章节正倒序、已读/未读标记、批量标记已读/未读、每页章节条数（5–20）、跳页与分页；单章下载/重试/暂停/删除（不支持下载的来源隐藏入口）；离线可打开已缓存详情与已下载章节 |
 | 书架 | 本地收藏与阅读进度合并；最近阅读/最近加入/标题排序；全部/在读/未开始筛选；继续/开始阅读；手动检查更新；单本/批量移除（保留历史与下载） |
 | 历史 | 按日期分组；续读入口；仅隐藏历史（保留进度）或清除历史与进度；清空全部历史与进度 |
-| 阅读器 | 纵向连续滚动 / 左右翻页（LTR / RTL）；`Ctrl+滚轮` 以鼠标为焦点缩放（1–5 倍）；多指捏合缩放与平移；双击 200ms 缩放/还原；纵向/横向触控板滚动翻页与单指横向拖拽翻页（64dp 阈值）；进度条实时预览、逐页吸附、松手提交；跨话连续阅读与下一话预加载（纵向前 2 张 / 横向按 0–4 页），上一话自动预加载与失败重试；目录搜索；亮度调节（跟随系统或 0–100% 压暗）；精确恢复章节/页/滚动偏移；已下载章节离线优先；加载/失败/重试状态；控制栏自动隐藏 |
+| 阅读器 | 纵向连续滚动 / 左右翻页（LTR / RTL）；`Ctrl+滚轮` 以鼠标为焦点缩放（1–5 倍）；多指捏合缩放与平移；双击 200ms 缩放/还原；纵向/横向触控板滚动翻页与单指横向拖拽翻页（64dp 阈值）；进度条实时预览、逐页吸附、松手提交；跨话连续阅读与下一话预加载（纵向前 2 张 / 横向按 0–4 页），上一话自动预加载与失败重试；目录搜索；亮度调节（跟随系统或 0–100% 压暗）；精确恢复章节/页/滚动偏移；已下载章节离线优先；加载/失败/重试状态；控制栏 3.2 秒自动隐藏后，单击/按下任一鼠标键、移动鼠标或按 `H` 立即重新显示（顶部/底部栏空白处点击不再穿透到底层翻页），隐藏时自动把键盘焦点归还阅读器 |
 | 阅读设置 | 纵向/左右、LTR/RTL、背景（纸色/夜色/纯黑）、图片适配（宽度/高度/原始）、页间距、保持常亮（Windows API）、省流图片、显示页码、预加载页数、亮度、章节每页条数；即时生效并持久化；设置页与阅读器抽屉共用 |
 | 离线下载 | 单章队列；暂停/继续/重试/删除；并发数 1–4 真实生效；**仅 Wi-Fi / 非计费网络下载**（Windows Network List Manager 计费检测 + JNA COM，回退网卡枚举，可注入策略测试）；磁盘空间预检（入队 32 MB、worker 按页数估算 8 MB 起）；图片魔数校验（JPEG/PNG/GIF/WebP/AVIF，按实际格式决定扩展名）；自动指数退避重试（5s 起，最多 4 次，可重试网络/5xx/408/429，非图片/404/磁盘错误不重试）；已验证页面不重下；`.part` + 原子重命名；失败/取消清理；启动恢复；退出时安全回队；按 URL 注入预览源图片请求头 |
 | 托盘与后台 | 有排队/进行中下载时关闭主窗口会最小化到系统托盘继续下载；后台完成/失败发托盘通知；右键托盘可显示或退出；无托盘或无头环境安全退出；退出前刷新进度并释放防休眠 |
 | 我的 | 阅读统计（书架数、已完成章节、本周章节/活跃天数）、历史/下载摘要、阅读设置/设置/内容源/数据同步/关于与检查更新快捷入口、版本与预览声明 |
-| 设置与数据 | 主题（跟随系统/浅色/深色）；内容源管理入口；完整阅读设置页；下载并发数与 Wi-Fi 限制；清除图片缓存/搜索记录/阅读记录与进度；数据同步与备份入口；旧版完整备份导入入口保留兼容（`Ctrl+O`，`BackupEnvelope` v1，不参与跨端同步）；应用更新检查（只打开浏览器，不自动安装）；隐私与许可、第三方声明、版本信息 |
+| 设置与数据 | 主题（跟随系统/浅色/深色）；内容源管理入口；完整阅读设置页；下载并发数与 Wi-Fi 限制；清除图片缓存/搜索记录/阅读记录与进度；数据同步与备份入口；旧版完整备份导入入口保留兼容（`Ctrl+O`，`BackupEnvelope` v1，不参与跨端同步）；应用更新检查（只在明确点击后打开浏览器，不自动安装）；隐私与许可、第三方声明、版本信息 |
 | 数据同步与备份 | 可选 WebDAV（默认关闭，仅手动触发，无后台/定时自动同步）：仅同步书架 `bookshelf`、浏览/阅读历史 `history`、章节进度 `chapterProgress` 三表；双向同步（GET 云端 → LWW 合并 → 上传合并结果）、上传云端（本地全量覆盖云端，破坏性二次确认）、下载合并（云端 LWW 合并进本地，不回写）；强制 HTTPS + Basic Auth，测试连接只发 `OPTIONS`（必要时 `PROPFIND Depth: 0`）且不建目录，写入前递归 `MKCOL` 自动创建远端目录；LWW 规则为云端 `updatedAt` 严格更新才整条覆盖、平局本地胜、无墓碑删除不传播；`baimiao-sync` v1 JSON 原始上限 32 MiB（30/32 MiB 口径统一按协议 32 MiB 执行，超限拒绝且不改本地/云端）；搜索记录、设置、下载、图片缓存、`comic_cache` 与成人确认不同步；凭据仅本地加密保存（Windows DPAPI），保存后无需重输；v1 无 ETag/`If-Match` 并发保护 |
 | 文件导入导出 | 导出备份（`baimiao-sync` v1 三表全量 JSON，默认名 `baimiao-sync-YYYYMMDD-HHmm.json`，临时文件 + 原子替换）；导入合并（完整校验后按 LWW 合并进本地，不改云端）；覆盖导入（二次确认，先原子写入本地恢复快照 `recovery/latest.json` 并轮换 `previous.json`，再清空并导入三表）；清空本地同步数据（仅清空三表，不动云端、配置、搜索、设置、下载、缓存与恢复快照）；旧版完整备份使用 `BackupEnvelope`（schemaVersion 1），与新同步包区分 |
-| 内容源管理 | 来源列表（官方/预览分组）、切换默认源（成人源二次确认并记录确认）、来源官网外链、端点测速页、并发探测与延迟/状态显示、JMComic 域名健康度重置 |
+| 内容源管理 | 来源列表（官方/预览分组）、切换默认源（成人源二次确认并记录确认）、来源官网外链、端点测速页（含备用线路）、并发探测与延迟/状态显示、预览聚合源多线路冷却/持久化偏好/重置、JMComic 图床健康度重置；正式/预览来源的错误页校验、HTTP 响应上限、Retry-After、桌面 UA 与分页防漂移 |
 | 窗口 | 可自由缩放；首选最小 860×560，屏幕更小时自动把 AWT 最小尺寸与恢复尺寸收缩到屏幕内（适配 1366×768 @150% 等小逻辑屏）；独立记忆浮动窗口大小/位置与最大化状态（最大化/全屏尺寸不会覆盖浮动尺寸）；启动时按可见显示器钳制坐标（支持负坐标多屏与显示器移除回退）；主页面与浮层均可用 `F11` / 侧栏按钮切换全屏，非阅读器浮层全屏时右下角提供“退出全屏”按钮，退出全屏后恢复先前最大化状态；工作区按屏幕可用区域（扣除任务栏）计算；高 DPI 下使用 dp/sp 与自适应网格 |
 
 ## 键盘与手势
@@ -79,6 +79,7 @@ Get-Content .\SHA256SUMS.txt
 | --- | --- | --- |
 | 全局 | `Ctrl+O` | 选择旧版完整备份 JSON（`BackupEnvelope` v1），确认后恢复书架、历史、进度、缓存、搜索记录与设置；该入口仅保留兼容，不参与跨端同步（新版同步页的导出/导入/覆盖导入使用 `baimiao-sync` 三表包） |
 | 全局 | `Esc` | 关闭当前浮层/弹窗/目录/设置；返回上一级；在无浮层的根页面退出全屏（阅读器保持自身 `Esc` 层级） |
+| 阅读器 | 移动鼠标 / 任意单击（控制栏隐藏时） | 立即重新显示顶部标题与底部进度栏，不意外翻页；显示后单击中间 36%（纵向/缩放模式任意处）可再次隐藏 |
 | 全局 | `F11` | 在主页面或任意浮层（含阅读器）切换窗口全屏；也可用侧栏“进入全屏/退出全屏”按钮、阅读器顶栏按钮或非阅读器全屏时右上角的“退出全屏”按钮 |
 | 主页面 | `Ctrl+1` … `Ctrl+7` | 按侧栏顺序切换到 首页 / 发现 / 书架 / 历史 / 下载 / 我的 / 设置 |
 | 主页面 | `Ctrl+B` | 折叠 / 展开侧栏（窄于 1120dp 时默认折叠为 68dp 图标栏，悬停显示提示与快捷键） |
@@ -96,7 +97,8 @@ Get-Content .\SHA256SUMS.txt
 | 阅读器 | `Esc` | 先关闭目录/设置或进度拖动；否则退出全屏（未全屏时返回作品详情） |
 | 阅读器 | `M` 或 `T` | 打开/关闭章节目录（支持输入关键词过滤标题/话数） |
 | 阅读器 | `S` | 打开/关闭阅读设置（含亮度滑杆） |
-| 阅读器 | 单击左/右 32% 区域 | 左右模式下上一页/下一页（按阅读方向镜像）；中间 36% 切换控制栏 |
+| 阅读器 | `H` | 显示/隐藏顶部标题栏与底部进度栏 |
+| 阅读器 | 单击左/右 32% 区域 | 左右模式下上一页/下一页（按阅读方向镜像）；中间 36% 切换控制栏；控制栏隐藏时任何单击先重新显示控制栏 |
 | 阅读器 | 双击 | 1x ↔ 2.5x，200ms 动画，焦点跟随鼠标 |
 
 ## 数据同步、数据位置与隐私
@@ -110,6 +112,7 @@ Get-Content .\SHA256SUMS.txt
 - `recovery/`：覆盖导入前自动生成的本地恢复快照 `latest.json` / `previous.json`（`baimiao-sync` v1 格式，只保留最近两份，不上传云端）
 - `image-cache/`：图片缓存（上限 256 MB）
 - `preview-jm-domains.json`（仅预览版且使用 JMComic）：图床候选健康度缓存，不含 Cookie 或账号凭据
+- `preview-source-endpoints.json`（仅预览版）：聚合源最近可用的线路偏好（仅 URL 字符串，不含 Cookie/账号/凭据）
 - `backups/`：默认文件保存目录（同步包导出与旧版备份也可另存任意位置）
 
 没有账号或遥测，也不会自动上传数据。数据同步默认关闭：只有你在「设置 → 数据同步与备份」中自行配置 WebDAV 并主动点击“双向同步/上传云端/下载合并”时，应用才会通过 HTTPS + Basic Auth 访问你指定的 WebDAV 服务器，传输范围仅限书架、历史与章节阅读进度三表；“测试连接”只对规范化地址发 `OPTIONS`（必要时退回 `PROPFIND Depth: 0`），不建目录、不上传数据。`上传云端` 会用本地三表整份覆盖云端文件并移除云端独有记录（破坏性操作，需二次确认）；v1 无 ETag/`If-Match` 并发保护，多设备同时写入可能后写覆盖先写，且无墓碑/删除传播——本机删除或清空后，云端旧记录可能在双向同步/下载合并时被重新导入。同步包是 HTTPS 上的明文 JSON（原始上限 32 MiB，30/32 MiB 口径以 32 MiB 为准；v1 无客户端加密）。WebDAV 密码仅本机 Windows DPAPI 加密保存（非 Windows 平台拒绝持久化凭据、不明文落盘），保存后无需重输，不进入同步包、导出文件、云端文件、错误提示或日志。搜索记录、设置、主题、默认来源、下载任务与页面、图片缓存、`comic_cache` 及成人内容确认不同步。
@@ -125,7 +128,7 @@ Get-Content .\SHA256SUMS.txt
 3. **供应链**：非 PR 构建尝试 `actions/attest@v4` 生成构建来源与 SBOM 证明（私有仓库可能不支持，设为 `continue-on-error`）；校验 `dist/SHA256SUMS.txt` 与实际文件一致
 4. **发布**：`push` 只监听 `main`，`v*` 标签不再自动触发第二条 Windows CI；发布时手动 `workflow_dispatch` 指定 `release_tag`（或从标签 ref 触发），在同一 Windows job 内直接把 `dist/*` 发布到对应 GitHub Release（不覆盖旧版本标签与资产）。`dist/*` 上传为 Actions artifact 的步骤已移除，仅失败时上传测试报告（`retention-days: 1`）。
 
-触发方式：推送到 `main`、提交 Pull Request、手动 `workflow_dispatch`（可填 `release_tag` 发布已有标签，如 `v0.4.0`）。发布命令示例：`gh workflow run windows.yml -R zsao9809/comic-app-desktop -f release_tag=v0.4.0`。另有手动触发的 [`.github/workflows/live-smoke.yml`](.github/workflows/live-smoke.yml)（已移除每日定时计划），在设置 `BAIMIAO_LIVE_SMOKE=1` 时对真实官方源执行最小线上冒烟，普通 CI 中该测试被跳过。
+触发方式：推送到 `main`、提交 Pull Request、手动 `workflow_dispatch`（可填 `release_tag` 发布已有标签，如 `v0.5.0`）。发布命令示例：`gh workflow run windows.yml -R zsao9809/comic-app-desktop -f release_tag=v0.5.0`。另有手动触发的 [`.github/workflows/live-smoke.yml`](.github/workflows/live-smoke.yml)（已移除每日定时计划），在设置 `BAIMIAO_LIVE_SMOKE=1` 时对真实官方源执行最小线上冒烟，普通 CI 中该测试被跳过。
 
 若在允许本地构建的环境中自行开发，可参考以下等价命令（本项目交付过程未在本地执行）：
 
@@ -190,9 +193,9 @@ scripts/                            Windows 打包、双版本隔离扫描、测
   - **咚漫**：只读取 `m.dongmanmanhua.cn` 公开免费页面（榜单、日更、搜索、详情、viewer），不绕过登录、付费或地区限制。
   - **MangaDex**：只请求公共 API 的安全内容分级与中文/繁中章节，不发送 API Key 或 Cookie。
 - **预览版额外包含非官方预览源**（仅供个人调试；正式版不编译、不打包、不注册）：
-  - **漫画社**（`www.311s.com` / `5um.net` 图片 CDN，图片带站点 Referer）
-  - **再漫画**（`v4api.zaimanhua.com` 等公开接口与图床）
-  - **拷贝漫画**（`api.copy4000.com` / `www.copy4000.com` 及接口返回图床）
+  - **漫画社**（`www.311s.com` / `311s.com` 主备线路及 `5um.net` 图片 CDN，图片带站点 Referer）
+  - **再漫画**（`v4api.zaimanhua.com` / `v3api.zaimanhua.com` 公开 API、PC 目录搜索端点、`www.zaimanhua.com` 与图床）
+  - **拷贝漫画**（`api.copy202601.com` / `api.copy202602.com` / `api.copy4000.com` / `api.manga2026.xyz` / `api.mangacopy.com` 主备 API，`www.copy4000.com` / `www.mangacopy.com` / `www.copy202601.com` / `www.copy202602.com` 网页线路及接口返回图床）
   - **JMComic**（非官方移动端接口；成人内容，首次选择需确认成年；不支持离线下载；仅预览版提供）
   - **演示书库**（完全原创的离线虚构示例，内置 12 张 WebP，不发起网络请求）
 - 白描不托管漫画；在线内容版权归原作者与内容源所有。离线下载仅用于个人本机阅读。预览源为第三方站点公开页面/API 适配，站点与接口可能随时变化；公开发布或商用前应移除。JMComic 为成人内容源，不会自动成为默认源，仅在她/他主动确认后可用；请勿向未成年人提供。
@@ -202,6 +205,7 @@ scripts/                            Windows 打包、双版本隔离扫描、测
 - **代码签名**：当前没有可信 Authenticode 代码签名证书，Windows SmartScreen 可能对安装器/便携包给出未知发布者提示；未伪造签名。CI 仅尽力提供 build provenance/SBOM attestation。
 - **更新检查**：只做 GitHub Releases API 提示与打开浏览器，不做静默下载/安装；仓库若为私有或尚未发布，未认证 API 会返回 404，此时显示可读降级提示与“打开发布页”入口。
 - **Actions 配额与缓存**：账号 artifact/package 共享配额只有 500 MB；CI 不上传 `dist/*` 安装包，正式交付依赖 GitHub Release 资产。仅失败测试报告以 1 天保留上传；Gradle 缓存每组仅保留最近 2 份，避免 10 GB 仓库缓存持续膨胀；Windows job 只在 `main`/PR/手动触发时运行，Live smoke 改为纯手动。
+- **Windows 文字渲染**：Compose 1.8.2 在 Windows 默认使用灰度抗锯齿 + 亚像素定位，全应用字号（12–42sp）已统一改为灰度抗锯齿 + 整数像素定位（`CrispText.kt`）以减轻小字发虚；Skiko 在 Windows 可能把 hinting 归一为 Normal，因此主要收益来自关闭亚像素定位。若 125%/150% 缩放仍觉发软，可用环境变量 `SKIKO_RENDER_API=OPENGL` 启动新版对比 Direct3D（默认）与 OpenGL；这是驱动/缩放相关的已知平台限制，不是界面缩放或系统 DPI 未感知。
 - **数据同步范围**：WebDAV/导出仅覆盖书架、历史、章节阅读进度三表；搜索记录、设置、主题、默认来源、下载任务与页面、图片缓存、`comic_cache`、成人确认与 WebDAV 配置/凭据不同步；换机后的离线图片需重新下载。
 - **同步为 v1 手动操作**：无后台或定时自动同步，只有点击对应按钮才执行；无客户端加密，同步包是 HTTPS 上的明文 JSON；无 ETag/`If-Match` 并发保护，多设备同时写入时后写覆盖先写，可能丢失先写方改动。
 - **删除与覆盖**：“上传云端”是破坏性操作，会用本地三表覆盖云端并移除云端独有记录（界面二次确认）；无墓碑/删除传播，本机删除或清空三表后，云端旧记录可能在双向同步或下载合并时复活；覆盖导入与清空本地同步数据只影响本机对应范围，详见 [docs/PRIVACY.md](docs/PRIVACY.md)。

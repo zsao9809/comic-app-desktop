@@ -63,14 +63,14 @@ src/preview/resources/       演示 WebP（12 张）与 META-INF/services/com.ba
 
 `build.gradle.kts` 读取 `-Pbaimiao.edition`（默认 `release`，只接受 `release`/`preview`）：
 
-- Release：只编译 `src/main` 与 `src/test`，`app.properties` 展开为 `edition=release`、`displayVersion=0.4.0`，包名 `Baimiao`。
-- Preview：额外把 `src/preview/kotlin`、`src/preview/resources` 加入 main 源码集，把 `src/previewTest/kotlin` 加入 test 源码集；`app.properties` 展开为 `edition=preview`、`displayVersion=0.4.0-preview`，包名 `BaimiaoPreview`，使用独立 `upgradeUuid`。
+- Release：只编译 `src/main` 与 `src/test`，`app.properties` 展开为 `edition=release`、`displayVersion=0.5.0`，包名 `Baimiao`。
+- Preview：额外把 `src/preview/kotlin`、`src/preview/resources` 加入 main 源码集，把 `src/previewTest/kotlin` 加入 test 源码集；`app.properties` 展开为 `edition=preview`、`displayVersion=0.5.0-preview`，包名 `BaimiaoPreview`，使用独立 `upgradeUuid`。
 
 主工程只定义 SPI 契约 `PreviewSourceProvider`（`createSources`、`configureImageLoader`、`imageRequestHeaders`）、`PreviewSourceDependencies` 与 `PreviewSourceProviderLoader`；Loader 在 `AppInfo.isPreview == false` 时直接返回 null，不读取 ServiceLoader。预览源码集提供 `DesktopPreviewSourceProvider` 与 `META-INF/services/...PreviewSourceProvider`。`SourceRegistry` 再以 `AppInfo.isPreview` 做第二层防御，即使误传 provider 到 Release 也不会注册预览源。
 
 CI 产物隔离校验 `scripts/verify-edition-isolation.ps1` 打开 app-image 内应用 JAR：
 
-- Release：断言不含 `com/baimiao/desktop/preview/` 类、预览源类名、`PreviewImageLoader`、ServiceLoader 描述文件，以及 `jmimg://`、`com.JMComic3.app`、`311s.com`、`5um.net`、`v4api.zaimanhua.com`、`api.copy4000.com`、`copy4000.com`、`mangafunb.fun` 等字符串标记；
+- Release：断言不含 `com/baimiao/desktop/preview/` 类、预览源类名、`PreviewImageLoader`、ServiceLoader 描述文件，以及 `jmimg://`、`com.JMComic3.app`、`311s.com`、`5um.net`、`v4api.zaimanhua.com`、`v3api.zaimanhua.com`、`api.copy4000.com`、`api.copy202601.com`、`api.copy202602.com`、`api.manga2026.xyz`、`api.mangacopy.com`、`copy4000.com`、`copy202601.com`、`copy202602.com`、`mangacopy.com`、`mangafunb.fun` 等字符串标记；
 - Preview：断言 ServiceLoader 描述与预览类确实存在。
 
 ### 3.2 来源注册与顺序
@@ -79,18 +79,20 @@ CI 产物隔离校验 `scripts/verify-edition-isolation.ps1` 打开 app-image �
 
 ### 3.3 官方来源
 
-1. **咚漫**（`dongman`，默认）：`https://m.dongmanmanhua.cn` 的 `ranking`、`dailySchedule`、`searchResult`（POST Form）、`episodeList`、`viewer`。HTML 用 Jsoup，搜索 JSON 用 kotlinx.serialization。60 秒 TTL 缓存（榜单/最新/详情 LRU 4），带 epoch 防止清缓存期间旧请求回填。`diagnosticEndpoints()` 提供 API/IMAGE 探针元数据。
-2. **MangaDex**（`mangadex`）：`https://api.mangadex.org` 的 `/manga`、`/manga/{id}`、`/manga/{id}/feed`、`/at-home/server/{id}`、`/manga/tag`。固定 `contentRating[]=safe`、`availableTranslatedLanguage[]=zh,zh-hk`、`hasAvailableChapters=true`，章节 feed 固定排除外链、空页、未上线与不可用章节。请求限流使用 `System.nanoTime()` 单调时钟与可取消 `delay`（默认 4 次/秒）。
+1. **咚漫**（`dongman`，默认）：`https://m.dongmanmanhua.cn` 的 `ranking`、`dailySchedule`、`searchResult`（POST Form）、`episodeList`、`viewer`。HTML 用 Jsoup，搜索 JSON 用 kotlinx.serialization。60 秒 TTL 缓存（榜单/最新/详情 LRU 4），带 epoch 防止清缓存期间旧请求回填。结构校验拒绝登录/风控/空模板 200 页面并映射删除页为 `NotFound`；viewer 支持单双引号、JS 转义、协议相对/相对地址与注释；搜索按原始行数推进并按 id 去重，防重复页/畸形行漂移；图片 URL 经共享 `SourceUrl.resolveImage` 规范化并拒绝 `data:`/`blob:`/`javascript:`。
+2. **MangaDex**（`mangadex`）：`https://api.mangadex.org` 的 `/manga`、`/manga/{id}`、`/manga/{id}/feed`、`/at-home/server/{id}`、`/manga/tag`。固定 `contentRating[]=safe`、`availableTranslatedLanguage[]=zh,zh-hk`、`hasAvailableChapters=true`，章节 feed 固定排除外链、空页、未上线与不可用章节。请求限流使用 `System.nanoTime()` 单调时钟与可取消 `delay`（默认 4 次/秒）。所有响应校验 `result == "ok"` 并把 200 错误信封按状态映射；缺失 `data` 报 `Parse`；`pages` 在 `data`/`dataSaver` 间双向回退、过滤空文件名并做路径编码；映射器取首个有效 `cover_art`、用 Jsoup 反转义简介并兼容多种时间戳格式。
 
 ### 3.4 预览源
 
 - **漫画社/再漫画/拷贝漫画**：从 Android 移植解析与请求规则到桌面 `ComicSource` 契约（`supportsTagWithQuery`、多标签、筛选能力驱动 UI）。预览图片域名匹配 `5um.net` 时自动附加站点 Referer；Provider 的 `imageRequestHeaders` 同时供 Coil 与下载器使用。
-- **JMComic**：`JmDomainManager` 维护 API/图床候选健康度并原子持久化到 `preview-jm-domains.json`；`JmApi` 处理签名、Cookie、限流与 AES 解密；`JmImageDownloader` 做图床失败转移与条带解码；`jmimg://` URL 由 `JmImageFetcher` 在 Coil 中解码缓存。`isAdultContent=true`，`requiresAgeConfirmation=true`，`supportsDownload=false`，`supportsNetworkReset=true`。`JmcomicSource` 的 `resetNetworkState()` 调用域管理器重置图床健康度。
+- **多线路池（`EndpointPool.kt`）**：`SourceEndpointPool` 按“持久化首选健康线路 → 其余健康线路配置顺序 → 冷却线路（最早到期优先）”尝试；每次尝试 8s（拷贝漫画网页回退 4s）/整次 20s（网页 8s）；`NotFound` 不冷却且不覆盖真实错误优先级；失败指数冷却 60s→10min；`CancellationException` 原样传播，`reset()` 递增代次防止在途请求回写。`FileEndpointPreferenceStore` 将各源键（`endpoint_pool_<sourceId>`）原子写入 `preview-source-endpoints.json`，I/O 失败静默降级，不存凭据。`ComicSource.networkResetLabel` 默认“线路”、JM 覆盖为“图床”，来源管理页据此显示重置文案。
+- **各预览聚合源**：漫画社/再漫画/拷贝漫画默认使用主备公开线路（自定义 base URL 注入时收敛为单线路并保留旧测试隔离），把抓取、解析与结构校验放在同一池尝试内，只缓存验证通过的结果。拷贝漫画所有 API/网页请求显式使用桌面 Chrome User-Agent，`pages` 先尝试 API `chapter2`（空页记为解析失败并切换到备用 API），全部 API 失败后才走网页阅读器回退。再漫画关键词搜索改用同源 PC 目录端点（去除 `/app/v1` 后拼 `/api/v1/comic2/search`），解析器容错可空列表、`errno=2→NotFound`、缺失 data→Parse、总数为正后不被后续 0 覆盖，并用 16 槽分段互斥与原始行数推进分页。漫画社解析器优先 `data-src`/`data-original`/`data-lazy-src`/`srcset`、拒绝占位与危险 scheme、保留重复页图；页面缓存保存获胜线路 base URL 以解析相对资源；列表/页面/标签/详情结构校验防止错误页被缓存为空结果。来源诊断列出全部主备探针。
+- **JMComic**：`JmDomainManager` 维护 API/图床候选健康度并原子持久化到 `preview-jm-domains.json`；`JmApi` 处理签名、Cookie、限流与 AES 解密；`JmImageDownloader` 做图床失败转移与条带解码；`jmimg://` URL 由 `JmImageFetcher` 在 Coil 中解码缓存。`isAdultContent=true`，`requiresAgeConfirmation=true`，`supportsDownload=false`，`supportsNetworkReset=true`，`networkResetLabel="图床"`。`JmcomicSource` 的 `resetNetworkState()` 调用域管理器重置图床健康度。
 - **演示书库**：8 部完全原创的虚构作品、92 话、4 页/话、7 个筛选标签；封面/页面使用 `demoimg://`，由 `DemoImageFetcher` 从 classpath `/demo/demo_*.webp` 读取，不发网络请求。
 
 ### 3.5 错误与能力
 
-错误统一映射为 `SourceException`：`Network / Timeout / RateLimited / Http / NotFound / Parse / Cancelled / Unknown`。`InterruptedIOException`（含 OkHttp callTimeout）映射为 `Timeout`；HTTP 404/429/5xx 与空 body、坏 JSON 都有明确分类和中文文案。分页 `hasMore / total / nextOffset` 基于实际返回/消费的切片，过滤章节时按已消费的原始 offset 前进。`SourceCapabilities` 描述排序、状态/标签筛选（含带关键词时的可用性）、多选标签、作者/标签搜索、下载支持，驱动发现/搜索/详情 UI。
+错误统一映射为 `SourceException`：`Network / Timeout / RateLimited / Http / NotFound / Parse / Cancelled / Unknown`。`InterruptedIOException`（含 OkHttp callTimeout）映射为 `Timeout`；HTTP 404/410→`NotFound`、429→`RateLimited`（`Retry-After` 支持秒数与 RFC1123/HTTP-date，钳制 0–300s）、其余状态映射 `Http`，错误响应先按状态分类再有界读取片段；成功响应体上限 16 MiB，空 body、截断/超限、坏 JSON 映射 `Parse` 并有明确中文文案。分页 `hasMore / total / nextOffset` 基于实际返回/消费的原始行数而非过滤后的条目数，过滤章节时按已消费的原始 offset 前进，并防重复页/空过滤页停滞。`SourceCapabilities` 描述排序、状态/标签筛选（含带关键词时的可用性）、多选标签、作者/标签搜索、下载支持，驱动发现/搜索/详情 UI。
 
 ## 4. 本地数据
 
@@ -106,6 +108,7 @@ Windows 数据根目录：`%APPDATA%\Baimiao`（macOS `~/Library/Application Sup
 | `downloads/` | 离线页面（`<source>/<comic>/<chapter>/page_XXXX.ext`，扩展名按魔数确定）与临时 `.part` 文件 |
 | `image-cache/` | Coil 磁盘缓存（256 MB） |
 | `preview-jm-domains.json` | 仅预览版使用 JMComic 时出现的图床健康度缓存（无凭据/Cookie） |
+| `preview-source-endpoints.json` | 仅预览版聚合源（漫画社/再漫画/拷贝漫画）最近成功线路的基础 URL 偏好（无凭据/Cookie） |
 | `backups/` | 应用默认文件保存目录（同步包导出与旧版备份也可另存到任意位置） |
 
 ### 4.1 语义要点
@@ -192,14 +195,15 @@ Windows 数据根目录：`%APPDATA%\Baimiao`（macOS `~/Library/Application Sup
 - **恢复**：保存章节、页索引与纵向滚动偏移；重新进入时按稳定键定位。切章后视图同步完成前不上报位置，避免旧索引写错新章。
 - **亮度**：`readerBrightnessDimAlpha` 将 0–1 亮度映射为 `(1 - brightness) * 0.80` 的页面区黑色遮罩，位于内容之上、chrome/抽屉之下，不拦截指针；`-1/NaN` 为跟随系统（无遮罩）。设置抽屉提供“跟随系统”chip 与自绘亮度滑杆（点击/拖动、方向键 5% 步进、Home/End、语义进度）。
 - **目录**：章节抽屉带 `BasicTextField` 搜索（匹配 `displayTitle` 与 `number`，忽略大小写），保留当前章高亮与已读标记。
-- **控制栏**：约 3.2 秒自动隐藏，拖动进度条/打开目录/设置时保持显示；顶部返回、目录、设置，底部章节切换、进度条、页码。
+- **控制栏**：约 3.2 秒自动隐藏，拖动进度条/打开目录/设置时保持显示；顶部返回、目录、设置，底部章节切换、进度条、页码。`resolveReaderTap` 在按下时捕获控制栏可见性：隐藏时任何点击只（或同时按分区翻页）重新显示，不会再被同一手势立即翻回隐藏；按 `H` 可切换控制栏；实际鼠标移动在 Initial pass 唤醒并在可见时限频 250ms 重置自动隐藏计时（忽略静止/合成 Move 事件）；顶部/底部栏用无焦点/无语义合并的 `pointerInput` 消费空白区点击，避免穿透翻页；控制栏隐藏时恢复阅读器根焦点，保证键盘快捷键持续有效。
 - **设置**：纵向/左右、LTR/RTL、背景（纸色/夜色/纯黑）、图片适配（宽度/高度/原始）、页间距、常亮、省流、页码、预加载页数 0–4、亮度，即时生效并持久化；设置页与抽屉共用同一份 `ReaderSettings`。常亮仅在窗口可见且开启设置时持有，隐藏到托盘时释放。
-- **离线与快捷键**：已下载章节优先读取本地文件；加载中、失败、重试有明确页内状态。`Space/PageDown` 下一页、`PageUp` 上一页、方向键按模式/方向翻页、`Home/End` 首末页、`Esc` 关闭浮层/目录/设置或退出全屏、`F11` 全屏、`[`/`]` 上下话、`+`/`-`/`0` 缩放。
+- **离线与快捷键**：已下载章节优先读取本地文件；加载中、失败、重试有明确页内状态。`Space/PageDown` 下一页、`PageUp` 上一页、方向键按模式/方向翻页、`Home/End` 首末页、`Esc` 关闭浮层/目录/设置或退出全屏、`F11` 全屏、`H` 显示/隐藏控制栏、`[`/`]` 上下话、`+`/`-`/`0` 缩放。
 
 ## 8. UI 与主题
 
 - 纸墨设计令牌来自 Android `DESIGN.md`：冷纸 `#F2F1EA/#0F1110`、墨色、靛蓝 `#263A57/#AFC2D8`、朱砂 `#A8342A/#E4765D`、0.6dp 细线、3–6dp 小圆角、无阴影卡片墙；桌面端最小字号 12sp，交互控件默认 32–38dp 高并带悬停底色/描边与手形光标。
-- 桌面内容布局：首页/发现/书架/搜索结果共用 `ui/screens/common/DesktopLayout.kt` 的 `GridCells.Adaptive(140.dp)`、16dp 列距、24dp 行距与 1480dp 最大内容宽度（默认 1240 窗口约 6 列、860 窄窗 4 列、宽屏 8–9 列）；首页不再使用强制三列网格或横向隐藏内容的 rail。历史/下载使用 1120dp 居中桌面列表与带文字标签的行内操作；设置/我的/关于为宽屏双栏、窄屏单栏；`ScrollableColumn`、`SettingsSubpage` 与侧栏导航带细滚动条。设置页不再内嵌重复的完整阅读控件，改为进入独立阅读设置页；同步/隐私/风险确认保留必要说明，移除重复小字提示与常驻提示横幅。
+- 桌面内容布局：首页/发现/书架/搜索结果共用 `ui/screens/common/DesktopLayout.kt` 的 `GridCells.Adaptive(140.dp)`、16dp 列距、24dp 行距与 1480dp 最大内容宽度（默认 1240 窗口约 6 列、860 窄窗 4 列、宽屏 8–9 列）；首页不再使用强制三列网格或横向隐藏内容的 rail。历史/下载使用 1120dp 居中桌面列表与带文字标签的行内操作；设置/我的/关于为宽屏双栏、窄屏单栏；`BaimiaoScrollableLazyGrid`/`BaimiaoScrollableLazyColumn` 为主网格与历史/下载列表加桌面细滚动条（右侧留 12dp 内边距），`ScrollableColumn`、`SettingsSubpage` 与侧栏导航同样带滚动条。设置页不再内嵌重复的完整阅读控件，改为进入独立阅读设置页；同步/隐私/风险确认保留必要说明，移除重复小字提示与常驻提示横幅；同步结果只显示单一内联 live-region 提示，不再与 Snackbar 重叠；更新检查不自动打开浏览器，只在通知/按钮点击后打开发布页；历史行只显示时刻（日期在分组标题）且“上次检查”使用中文相对日期；侧栏使用 `selectable`+`selectableGroup` 暴露选中语义，版本号在展开/图标栏一致。
+- 文字栅格：`ui/theme/CrispText.kt` 定义 `FontRasterizationSettings(AntiAlias, Full hinting, subpixelPositioning=false)` 并通过 `ParagraphStyle` 合并到全部 `BaimiaoType` 样式，避免 Compose 1.8.2 Windows 默认亚像素定位导致小字发虚；CrispText 独立文件避免 `BaimiaoType` 与 `ThemeKt` 初始化环。Skiko 在 Windows 可能把 hinting 归一为 Normal；如缩放仍偏软可用 `SKIKO_RENDER_API=OPENGL` 诊断对比 Direct3D。
 - 品牌衬线字体 `baimiao_serif.otf` 来自 Android 项目（SIL OFL 1.1，许可证见 `licenses/OFL-BaimiaoSerif.txt`），仅 Normal 字重；界面控件用系统 Sans。
 - 应用图标与 Android 自适应启动图标对齐：同一靛蓝底、打开的书与朱砂印章；`src/main/resources/icon.png`（512×512 PNG）与 `icon.ico`（16–256 多尺寸 ICO）由 Android 的 `ic_launcher_foreground` + `launcher_background` 生成，用于窗口图标、关于页/界面品牌标识以及 Windows 安装器与快捷方式（`build.gradle.kts` 的 `iconFile` 读取 `icon.ico`）。
 - 首次启动由 `settings.onboardingComplete` 门禁进入 `OnboardingScreen`（两步：欢迎/翻页模式与方向/主题；预览版显示预览声明）；完成后或“先逛逛”跳过才进入主壳。
@@ -215,8 +219,8 @@ Windows 数据根目录：`%APPDATA%\Baimiao`（macOS `~/Library/Application Sup
 本地不执行任何 Gradle 构建；全部校验在 GitHub Actions `.github/workflows/windows.yml`：
 
 1. `windows-latest` + Temurin 21 + Gradle wrapper 8.10.2。
-2. Release 源码集：`./gradlew test` → `createReleaseDistributable packageReleaseDistributionForCurrentOS` → `verify-edition-isolation.ps1 -Edition release` → 尽力生成 SPDX SBOM → `package-windows.ps1 -Edition release` 生成 `Baimiao-0.4.0-windows-x64-{portable.zip,msi,exe}`、SBOM 副本与 `SHA256SUMS.txt`。
-3. Preview 源码集：`./gradlew clean test -Pbaimiao.edition=preview` → 构建/打包 → `verify-edition-isolation.ps1 -Edition preview` → `package-windows.ps1 -Edition preview` 追加 `Baimiao-0.4.0-preview-windows-x64-{portable.zip,msi,exe}` 并重算 `SHA256SUMS.txt`。
+2. Release 源码集：`./gradlew test` → `createReleaseDistributable packageReleaseDistributionForCurrentOS` → `verify-edition-isolation.ps1 -Edition release` → 尽力生成 SPDX SBOM → `package-windows.ps1 -Edition release` 生成 `Baimiao-0.5.0-windows-x64-{portable.zip,msi,exe}`、SBOM 副本与 `SHA256SUMS.txt`。
+3. Preview 源码集：`./gradlew clean test -Pbaimiao.edition=preview` → 构建/打包 → `verify-edition-isolation.ps1 -Edition preview` → `package-windows.ps1 -Edition preview` 追加 `Baimiao-0.5.0-preview-windows-x64-{portable.zip,msi,exe}` 并重算 `SHA256SUMS.txt`。
 4. 供应链（非 PR，best-effort）：`actions/attest@v4` 生成 provenance 与 SBOM 证明；私有仓库不支持时不影响交付。
 5. 发布通过手动 `workflow_dispatch`（`release_tag` 输入或标签 ref）执行，在同一 Windows job 内用 `gh release create/upload` 发布 `dist/*`（不依赖 Actions artifact）；`push.tags` 已移除，避免与 `main` 同提交双跑。`v0.1.0` 等旧标签与资产不覆盖。不写 `dist/*` artifact，仅失败时上传测试报告（保留 1 天）；非 PR job 结束前按 Gradle 缓存前缀仅保留最近 2 份旧缓存，防止 repo cache 持续膨胀。
 6. WiX MSI/EXE 的安装器元数据（description/copyright/menuGroup）保持 ASCII，避免 1252 代码页错误；应用 UI 为中文。ProGuard release 保持禁用，避免 jsoup/JNA 反射告警导致构建失败。

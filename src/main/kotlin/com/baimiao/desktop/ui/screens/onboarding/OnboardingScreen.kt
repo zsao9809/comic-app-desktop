@@ -3,8 +3,10 @@ package com.baimiao.desktop.ui.screens.onboarding
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,6 +51,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -685,12 +689,19 @@ private fun ReaderModeCard(
     val colors = BaimiaoTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(4.dp)
     Row(
         modifier = modifier
             .heightIn(min = 64.dp)
             .clip(shape)
-            .background(if (selected) colors.indigoSoft else colors.paperRaised)
+            .background(
+                when {
+                    selected -> colors.indigoSoft
+                    hovered -> colors.hoverSurface
+                    else -> colors.paperRaised
+                },
+            )
             .border(
                 width = when {
                     focused -> 2.dp
@@ -700,10 +711,13 @@ private fun ReaderModeCard(
                 color = when {
                     focused -> colors.seal
                     selected -> colors.indigo
+                    hovered -> colors.hoverBorder
                     else -> colors.rule
                 },
                 shape = shape,
             )
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
             .selectable(
                 selected = selected,
                 interactionSource = interaction,
@@ -790,12 +804,13 @@ private fun ThemeOptionCard(
     val colors = BaimiaoTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(4.dp)
     val title = mode.label
     Column(
         modifier = modifier
             .clip(shape)
-            .background(colors.paperRaised)
+            .background(if (hovered) colors.hoverSurface else colors.paperRaised)
             .border(
                 width = when {
                     focused -> 2.dp
@@ -805,10 +820,13 @@ private fun ThemeOptionCard(
                 color = when {
                     focused -> colors.seal
                     selected -> colors.indigo
+                    hovered -> colors.hoverBorder
                     else -> colors.rule
                 },
                 shape = shape,
             )
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
             .selectable(
                 selected = selected,
                 interactionSource = interaction,

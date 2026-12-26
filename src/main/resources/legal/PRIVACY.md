@@ -19,6 +19,7 @@
 - `recovery/`：覆盖导入前自动写入的本地恢复快照 `latest.json` 与上一份 `previous.json`（与同步包同格式），仅保存在本机数据目录，不上传云端；
 - `image-cache/`：图片缓存（上限约 256 MB）；
 - `preview-jm-domains.json`（仅预览版且使用 JMComic 时）：图床候选健康度缓存，不包含 Cookie 或账号凭据；
+- `preview-source-endpoints.json`（仅预览版）：漫画社、再漫画、拷贝漫画最近可用的线路偏好（仅保存基础 URL，不含 Cookie、账号或凭据）；
 - `backups/`：默认文件保存目录（也可另存到任意位置），用于导出的同步包或旧版备份。
 
 卸载应用不会自动删除这个目录里的个人数据；如需彻底清除，请在关闭应用后手动删除该目录。`webdav.json` 与 `recovery/` 仍受本机用户目录权限保护，其中密码字段由 DPAPI 加密，恢复快照为本地明文 JSON。
@@ -31,9 +32,9 @@
   - **咚漫**（`https://m.dongmanmanhua.cn` 及 `cdn.dongmanmanhua.cn` / `cdn-sns.dongmanmanhua.cn`）：读取公开的榜单、日更、搜索结果、作品详情、章节列表与阅读页图片。不绕过登录、付费或地区限制。
   - **MangaDex**（`https://api.mangadex.org`、`https://uploads.mangadex.org` 及其 @Home 动态图片节点、`https://mangadex.org`）：读取公开的安全分级、中文/繁中作品与章节。不发送 API Key 或 Cookie。
 - **预览版（Preview）** 额外包含非官方预览来源（仅供个人调试；正式版不编译、不打包、不注册这些来源及其端点/密钥/图片 fetcher）：
-  - **漫画社**（`www.311s.com` 及 `5um.net` 图片 CDN，图片请求带 Referer）；
-  - **再漫画**（`v4api.zaimanhua.com`、`www.zaimanhua.com`、`images.zaimanhua.com`、`i.zaimanhua.com`）；
-  - **拷贝漫画**（`api.copy4000.com`、`www.copy4000.com` 及接口返回的封面/章节图床）；
+  - **漫画社**（`www.311s.com` / `311s.com` 主备站点及 `5um.net` 图片 CDN，图片请求带 Referer）；
+  - **再漫画**（`v4api.zaimanhua.com`、`v3api.zaimanhua.com`、`www.zaimanhua.com`、`images.zaimanhua.com`、`i.zaimanhua.com`，其中关键词搜索使用同一 API 主机的 PC 目录搜索端点）；
+  - **拷贝漫画**（`api.copy202601.com`、`api.copy202602.com`、`api.copy4000.com`、`api.manga2026.xyz`、`api.mangacopy.com` 主备 API，`www.copy4000.com`、`www.mangacopy.com`、`www.copy202601.com`、`www.copy202602.com` 网页线路及接口返回的封面/章节图床）；
   - **JMComic**（非官方移动端接口，成人内容，首次选择需确认已年满 18 岁或所在地法定成年年龄；不提供离线下载；仅预览版存在）；
   - **演示书库**（完全原创的离线虚构示例，将 12 张内置 WebP 资源读取到界面，不发起网络请求）。
   预览版包含非官方公开页面/API，相关站点域名、接口与内容可能随时变化。桌面版提供“仅 Wi-Fi/非计费网络下载”（通过 Windows 网络计费状态判断，不会上传网络信息）。
@@ -42,7 +43,7 @@
 - 封面与章节图片会请求对应来源的图片 CDN，并在本机保留最多约 256 MB 的临时图片缓存（设置里可随时清除）。
 - 本地演示源不发起任何网络请求。
 
-搜索关键词只会发送给当前选择的内容源；应用不接入任何第三方统计、广告或崩溃上报服务，也没有需要关闭的遥测开关。在线预览图床请求可能携带来源所需的 `Referer` / `Accept-Language` / 通用 User-Agent 或预览源公开 API 要求的客户端版本头。
+搜索关键词只会发送给当前选择的内容源；应用不接入任何第三方统计、广告或崩溃上报服务，也没有需要关闭的遥测开关。在线预览图床请求可能携带来源所需的 `Referer` / `Accept-Language` / 通用 User-Agent 或预览源公开 API 要求的客户端版本头（例如拷贝漫画的公开 API 与网页请求使用桌面浏览器 User-Agent）。预览聚合源在某条线路失败时会按配置顺序尝试备用公开线路，并把最近成功线路的基础 URL 保存在本机 `preview-source-endpoints.json`。
 
 ## WebDAV 数据同步与备份（仅主动触发）
 

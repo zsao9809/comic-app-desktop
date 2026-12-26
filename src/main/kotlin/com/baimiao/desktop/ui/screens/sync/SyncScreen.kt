@@ -197,13 +197,11 @@ private fun Throwable.readableMessage(fallback: String): String =
 fun SyncScreen(
     container: AppContainer,
     onBack: () -> Unit,
-    onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
     onBusyChange: (Boolean) -> Unit = {},
 ) {
     val colors = BaimiaoTheme.colors
     val scope = rememberCoroutineScope()
-    val latestOnMessage = rememberUpdatedState(onMessage)
     val latestOnBusyChange = rememberUpdatedState(onBusyChange)
     val loadedConfigResult = remember { runCatching { container.syncService.loadWebDavConfig() } }
     val initialConfig = loadedConfigResult.getOrNull()
@@ -252,14 +250,14 @@ fun SyncScreen(
         else -> null
     }
 
+    // Sync results are reported through the inline live-region notice below. Do not also push
+    // them to the global snackbar, which overlapped the persistent notice at the screen bottom.
     fun reportSuccess(message: String) {
         notice = SyncNotice(message = message, isError = false)
-        latestOnMessage.value(message)
     }
 
     fun reportError(message: String) {
         notice = SyncNotice(message = message, isError = true)
-        latestOnMessage.value(message)
     }
 
     /** 同步/上传/下载前确认本机确实存在已保存的 WebDAV 配置，凭据由 SyncService 自行读取。 */

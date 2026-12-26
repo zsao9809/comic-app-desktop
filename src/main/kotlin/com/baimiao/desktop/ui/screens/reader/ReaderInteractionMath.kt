@@ -25,6 +25,9 @@ const val READER_BRIGHTNESS_DIM_MAX_ALPHA = 0.80f
 /** Minimum scroll delta magnitude treated as intentional horizontal/vertical wheel motion. */
 const val READER_SCROLL_TURN_EPSILON = 0.01f
 
+/** Minimum spacing between mouse-move resets of the reader chrome auto-hide timer. */
+const val READER_CHROME_MOUSE_MOVE_THROTTLE_MS = 250L
+
 /** x/W < 0.32 is the left zone, x/W > 0.68 is the right zone, everything else is the middle. */
 fun tapZoneFor(x: Float, width: Float): ReaderTapZone {
     if (width <= 0f || !x.isFinite()) return ReaderTapZone.CENTER
@@ -53,6 +56,67 @@ fun tapAction(
         ReaderTapZone.LEFT -> if (direction == ReadingDirection.RTL) ReaderTapAction.NEXT_PAGE else ReaderTapAction.PREVIOUS_PAGE
         ReaderTapZone.RIGHT -> if (direction == ReadingDirection.RTL) ReaderTapAction.PREVIOUS_PAGE else ReaderTapAction.NEXT_PAGE
     }
+}
+
+/**
+ * Result of a reader tap after applying the "hidden chrome reveals first" rule.
+ *
+ * [chromeVisible] is the chrome state to apply after the tap and [pageTurn] is the optional page
+ * turn requested by the same tap (side-zone taps in paged mode can both reveal and turn).
+ */
+data class ReaderTapResolution(
+    val chromeVisible: Boolean,
+    val pageTurn: PageTurn,
+)
+
+/**
+ * Resolves a completed tap against the chrome state captured when the gesture started.
+ *
+ * If chrome was hidden before the gesture, the tap always reveals it and never flips it straight
+ * back off; side-zone taps in paged mode still turn the page. If chrome was visible, a chrome
+ * toggle action hides it while page-turn actions leave it visible and reset its timer.
+ */
+fun resolveReaderTap(
+    chromeVisibleBefore: Boolean,
+    zone: ReaderTapZone,
+    mode: ReaderMode,
+    direction: ReadingDirection,
+    zoomed: Boolean,
+): ReaderTapResolution {
+    val action = tapAction(zone, mode, direction, zoomed)
+    val pageTurn = when (action) {
+        ReaderTapAction.NEXT_PAGE -> PageTurn.NEXT
+        ReaderTapAction.PREVIOUS_PAGE -> PageTurn.PREVIOUS
+        ReaderTapAction.TOGGLE_CHROME -> PageTurn.NONE
+    }
+    val chromeVisible = when {
+        !chromeVisibleBefore -> true
+        action == ReaderTapAction.TOGGLE_CHROME -> false
+        else -> true
+    }
+    return ReaderTapResolution(chromeVisible = chromeVisible, pageTurn = pageTurn)
+}
+
+/**
+ * Decides whether a pointer move should call the reader chrome interaction hook.
+ *
+ * Only genuine mouse movements ([isRealMouseMove]) can reveal or keep chrome alive; stationary or
+ * synthetic pointer events are ignored. Hidden chrome is revealed immediately, while an already
+ * visible chrome only resets its auto-hide timer once per
+ * [READER_CHROME_MOUSE_MOVE_THROTTLE_MS] so continuous mouse movement does not recompose on every
+ * event.
+ */
+fun shouldTouchChromeForMouseMove(
+    chromeVisible: Boolean,
+    lastMouseTouchAtMs: Long?,
+    nowMs: Long,
+    isRealMouseMove: Boolean,
+): Boolean {
+    if (!isRealMouseMove) return false
+    if (!chromeVisible) return true
+    if (lastMouseTouchAtMs == null) return true
+    if (nowMs < lastMouseTouchAtMs) return true
+    return nowMs - lastMouseTouchAtMs >= READER_CHROME_MOUSE_MOVE_THROTTLE_MS
 }
 
 /** Arrow key -> logical page turn, mirrored for RTL paged reading. */

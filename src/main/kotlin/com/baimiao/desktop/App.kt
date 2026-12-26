@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -75,6 +77,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -477,7 +481,6 @@ fun BaimiaoApp(
                             OverlayDestination.Sync -> SyncScreen(
                                 container = container,
                                 onBack = { stack.removeLastOrNull() },
-                                onMessage = showMessage,
                                 modifier = Modifier.fillMaxSize(),
                                 onBusyChange = { syncBusy = it },
                             )
@@ -541,10 +544,20 @@ fun BaimiaoApp(
                     }
 
                     snackbarMessage?.let { message ->
+                        // Center feedback over the content pane rather than the whole window so it
+                        // does not sit half under the sidebar on desktop.
+                        val snackbarLeading = if (settings.onboardingComplete && stack.isEmpty()) {
+                            if (sidebarExpanded) SIDEBAR_EXPANDED_WIDTH else SIDEBAR_RAIL_WIDTH
+                        } else {
+                            0.dp
+                        }
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(start = snackbarLeading)
                                 .padding(horizontal = 24.dp, vertical = 22.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
                             BaimiaoSnackbarBar(message = message)
                         }
@@ -641,7 +654,8 @@ private fun Sidebar(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .verticalScroll(navScrollState),
+                        .verticalScroll(navScrollState)
+                        .selectableGroup(),
                     verticalArrangement = Arrangement.spacedBy(if (rail) 4.dp else 2.dp),
                 ) {
                     sidebarGroups.forEachIndexed { groupIndex, group ->
@@ -761,10 +775,13 @@ private fun SidebarFooter(
         if (rail) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "v${AppInfo.baseVersion}",
+                    text = "v${AppInfo.version}",
                     style = BaimiaoType.labelMedium,
                     color = colors.inkFaint,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(4.dp))
                 SidebarFooterButton(
@@ -795,6 +812,7 @@ private fun SidebarFooter(
                     style = BaimiaoType.labelMedium,
                     color = colors.inkFaint,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.height(4.dp))
@@ -925,12 +943,9 @@ private fun SidebarItem(
         hovered -> colors.ink.copy(alpha = 0.055f)
         else -> Color.Transparent
     }
-    val description = buildString {
-        append(tab.label)
-        if (selected) append("，当前页面")
-        append("，")
-        append(shortcut)
-    }
+    // The selectable modifier exposes Role.Tab + selected state to accessibility services;
+    // keep only the visible label and shortcut hint in the description.
+    val description = "${tab.label}，$shortcut"
     val rowModifier = Modifier
         .fillMaxWidth()
         .height(if (rail) 44.dp else 42.dp)
@@ -944,11 +959,11 @@ private fun SidebarItem(
         )
         .hoverable(interaction)
         .pointerHoverIcon(PointerIcon.Hand)
-        .clickable(
+        .selectable(
+            selected = selected,
             interactionSource = interaction,
             indication = null,
             role = Role.Tab,
-            onClickLabel = tab.label,
             onClick = onClick,
         )
         .semantics { contentDescription = description }

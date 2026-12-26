@@ -84,7 +84,6 @@ internal object SourceInfoStrings {
     const val tagOnlineOnly = "仅在线阅读"
     const val tagSearch = "支持搜索"
     const val tagDataSaver = "支持省流图片"
-    const val tagNetworkReset = "可重置图床"
 
     fun versionBadge(): String = "当前版本：${AppInfo.edition.label} ${AppInfo.version}"
     fun legalPreview(names: String): String =
@@ -102,11 +101,12 @@ internal object SourceInfoStrings {
     fun openWebsiteFailed(name: String) = "无法打开「$name」的网站链接"
     fun speedTestAction(name: String) = "测速「$name」"
     fun speedTestDesc(name: String) = "测试「$name」的源站端点"
-    fun resetAction(name: String) = "重置「$name」图床候选与健康度"
-    fun resettingAction(name: String) = "正在重置「$name」图床候选与健康度…"
-    fun resetDesc(name: String) = "重置「$name」的图床候选与健康度"
+    fun tagNetworkReset(label: String = "线路") = "可重置$label"
+    fun resetAction(name: String, label: String = "线路") = "重置「$name」${label}候选与健康度"
+    fun resettingAction(name: String, label: String = "线路") = "正在重置「$name」${label}候选与健康度…"
+    fun resetDesc(name: String, label: String = "线路") = "重置「$name」的${label}候选与健康度"
     fun openWebsiteDesc(name: String) = "打开「$name」的外部网站"
-    fun resetSuccess(name: String) = "已重置「$name」的图床候选与健康度"
+    fun resetSuccess(name: String, label: String = "线路") = "已重置「$name」的${label}候选与健康度"
     fun resetFailed(name: String, reason: String) = "重置「$name」失败：$reason"
 
     fun displayWebsite(url: String): String =
@@ -142,7 +142,7 @@ private fun capabilityTagSpecs(source: ComicSource): List<CapabilityTagSpec> = b
         add(CapabilityTagSpec(SourceInfoStrings.tagDataSaver))
     }
     if (source.supportsNetworkReset) {
-        add(CapabilityTagSpec(SourceInfoStrings.tagNetworkReset))
+        add(CapabilityTagSpec(SourceInfoStrings.tagNetworkReset(source.networkResetLabel)))
     }
 }
 
@@ -224,7 +224,7 @@ fun SourceInfoScreen(
             try {
                 success = source.resetNetworkState()
                 if (!success) {
-                    failure = IllegalStateException("当前没有可重置的图床状态")
+                    failure = IllegalStateException("当前没有可重置的${source.networkResetLabel}状态")
                 }
             } catch (c: CancellationException) {
                 throw c
@@ -235,7 +235,7 @@ fun SourceInfoScreen(
             }
             val error = failure
             if (error == null && success) {
-                latestOnMessage.value(SourceInfoStrings.resetSuccess(source.name))
+                latestOnMessage.value(SourceInfoStrings.resetSuccess(source.name, source.networkResetLabel))
             } else {
                 val reason = error?.message?.takeIf { it.isNotBlank() }
                     ?: error?.let { it::class.simpleName }
@@ -519,14 +519,14 @@ private fun SourceInfoCard(
         if (onResetNetwork != null) {
             SourceActionButton(
                 text = if (resetting) {
-                    SourceInfoStrings.resettingAction(source.name)
+                    SourceInfoStrings.resettingAction(source.name, source.networkResetLabel)
                 } else {
-                    SourceInfoStrings.resetAction(source.name)
+                    SourceInfoStrings.resetAction(source.name, source.networkResetLabel)
                 },
                 icon = Icons.Outlined.Refresh,
                 onClick = onResetNetwork,
                 enabled = !busy,
-                description = SourceInfoStrings.resetDesc(source.name),
+                description = SourceInfoStrings.resetDesc(source.name, source.networkResetLabel),
             )
         }
     }

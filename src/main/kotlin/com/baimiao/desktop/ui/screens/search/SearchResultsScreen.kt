@@ -3,8 +3,10 @@ package com.baimiao.desktop.ui.screens.search
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,7 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +62,7 @@ import com.baimiao.desktop.core.model.Comic
 import com.baimiao.desktop.core.model.PublicationStatus
 import com.baimiao.desktop.ui.components.BaimiaoButton
 import com.baimiao.desktop.ui.components.BaimiaoIconButton
+import com.baimiao.desktop.ui.components.BaimiaoScrollableLazyGrid
 import com.baimiao.desktop.ui.components.BaimiaoTextButton
 import com.baimiao.desktop.ui.components.EmptyState
 import com.baimiao.desktop.ui.components.ErrorState
@@ -232,10 +236,11 @@ fun SearchResultsScreen(
                                     }
                                 }
                                 else -> {
-                                    LazyVerticalGrid(
+                                    BaimiaoScrollableLazyGrid(
                                         columns = DesktopGridColumns,
                                         state = gridState,
-                                        modifier = Modifier.fillMaxSize().testTag("search_results_grid"),
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentModifier = Modifier.testTag("search_results_grid"),
                                         contentPadding = PaddingValues(
                                             start = pagePadding,
                                             end = pagePadding,
@@ -335,6 +340,7 @@ private fun SearchFilterButton(
     val colors = BaimiaoTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(4.dp)
     val active = activeCount > 0
     val description = SearchStrings.filterCountDescription(activeCount)
@@ -347,16 +353,25 @@ private fun SearchFilterButton(
         modifier = modifier
             .heightIn(min = 38.dp)
             .clip(shape)
-            .background(if (active) colors.indigoSoft else colors.paperRaised)
+            .background(
+                when {
+                    active -> colors.indigoSoft
+                    enabled && hovered -> colors.hoverSurface
+                    else -> colors.paperRaised
+                },
+            )
             .border(
                 width = if (focused) 2.dp else if (active) 1.2.dp else 0.8.dp,
                 color = when {
                     focused -> colors.seal
                     active -> colors.indigo
+                    enabled && hovered -> colors.hoverBorder
                     else -> colors.rule
                 },
                 shape = shape,
             )
+            .hoverable(interaction, enabled = enabled)
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .clickable(
                 interactionSource = interaction,
                 indication = null,

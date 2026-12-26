@@ -27,11 +27,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.v2.ScrollbarAdapter
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
@@ -65,6 +73,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -705,7 +714,6 @@ fun BaimiaoConfirmDialog(
     val colors = BaimiaoTheme.colors
     val focus = remember { FocusRequester() }
     val scrimInteraction = remember { MutableInteractionSource() }
-    val panelInteraction = remember { MutableInteractionSource() }
     val panelShape = RoundedCornerShape(6.dp)
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Box(
@@ -735,7 +743,15 @@ fun BaimiaoConfirmDialog(
                 .clip(panelShape)
                 .background(colors.paperRaised)
                 .border(0.6.dp, colors.rule, panelShape)
-                .clickable(interactionSource = panelInteraction, indication = null, onClick = {})
+                // Consume pointer events on the panel so clicks never dismiss via the scrim.
+                // Unlike .clickable(), pointerInput adds no phantom focus stop or click semantics.
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent().changes.forEach { it.consume() }
+                        }
+                    }
+                }
                 .padding(horizontal = 22.dp, vertical = 20.dp),
         ) {
             Text(title, style = BaimiaoType.headlineSmall, color = colors.ink)
@@ -803,6 +819,81 @@ fun ScrollableColumn(
                 .fillMaxHeight()
                 .padding(vertical = 2.dp, horizontal = 2.dp),
             style = rememberBaimiaoScrollbarStyle(colors),
+        )
+    }
+}
+
+@Composable
+private fun BaimiaoVerticalScrollbar(
+    adapter: ScrollbarAdapter,
+    modifier: Modifier = Modifier,
+) {
+    val colors = BaimiaoTheme.colors
+    VerticalScrollbar(
+        adapter = adapter,
+        modifier = modifier
+            .fillMaxHeight()
+            .padding(vertical = 2.dp, horizontal = 2.dp),
+        style = rememberBaimiaoScrollbarStyle(colors),
+    )
+}
+
+/**
+ * LazyColumn with the shared slim desktop scrollbar. [modifier] applies to the outer wrapper
+ * (e.g. weight/fill) while [contentModifier] applies to the inner list (e.g. testTag).
+ */
+@Composable
+fun BaimiaoScrollableLazyColumn(
+    state: LazyListState,
+    modifier: Modifier = Modifier,
+    contentModifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    content: LazyListScope.() -> Unit,
+) {
+    Box(modifier) {
+        LazyColumn(
+            state = state,
+            modifier = Modifier.fillMaxSize().then(contentModifier),
+            contentPadding = contentPadding,
+            verticalArrangement = verticalArrangement,
+            content = content,
+        )
+        BaimiaoVerticalScrollbar(
+            adapter = rememberScrollbarAdapter(state),
+            modifier = Modifier.align(Alignment.CenterEnd),
+        )
+    }
+}
+
+/**
+ * LazyVerticalGrid with the shared slim desktop scrollbar. [modifier] applies to the outer
+ * wrapper (e.g. weight/fill) while [contentModifier] applies to the inner grid (e.g. testTag).
+ */
+@Composable
+fun BaimiaoScrollableLazyGrid(
+    columns: GridCells,
+    state: LazyGridState,
+    modifier: Modifier = Modifier,
+    contentModifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    content: LazyGridScope.() -> Unit,
+) {
+    Box(modifier) {
+        LazyVerticalGrid(
+            columns = columns,
+            state = state,
+            modifier = Modifier.fillMaxSize().then(contentModifier),
+            contentPadding = contentPadding,
+            horizontalArrangement = horizontalArrangement,
+            verticalArrangement = verticalArrangement,
+            content = content,
+        )
+        BaimiaoVerticalScrollbar(
+            adapter = rememberScrollbarAdapter(state),
+            modifier = Modifier.align(Alignment.CenterEnd),
         )
     }
 }

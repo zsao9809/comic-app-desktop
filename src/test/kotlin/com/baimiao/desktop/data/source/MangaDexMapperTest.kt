@@ -9,6 +9,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 
 class MangaDexMapperTest {
     private val mapper = MangaDexMapper()
@@ -93,5 +94,85 @@ class MangaDexMapperTest {
         assertEquals(1, mapped.size)
         assertEquals("恋爱", mapped.single().name)
         assertEquals("题材", mapped.single().group)
+    }
+
+    @Test
+    fun `cover art uses first relationship with a valid non blank file name`() {
+        val dto = MdMangaDto(
+            id = "manga-1",
+            attributes = MdMangaAttributes(title = mapOf("en" to "Title")),
+            relationships = listOf(
+                MdRelationship(id = "cover-1", type = "cover_art", attributes = MdRelationshipAttributes(fileName = "  ")),
+                MdRelationship(id = "cover-2", type = "cover_art", attributes = null),
+                MdRelationship(
+                    id = "cover-3",
+                    type = "cover_art",
+                    attributes = MdRelationshipAttributes(fileName = "real cover.jpg"),
+                ),
+                MdRelationship(
+                    id = "cover-4",
+                    type = "cover_art",
+                    attributes = MdRelationshipAttributes(fileName = "other.jpg"),
+                ),
+            ),
+        )
+        val comic = mapper.toManga(dto)
+        assertEquals(
+            "https://uploads.mangadex.org/covers/manga-1/real%20cover.jpg.512.jpg",
+            comic.coverUrl,
+        )
+    }
+
+    @Test
+    fun `description unescapes html entities after stripping markup`() {
+        val dto = MdMangaDto(
+            id = "manga-2",
+            attributes = MdMangaAttributes(
+                title = mapOf("en" to "Entities"),
+                description = mapOf(
+                    "en" to "<p>Tom &amp; Jerry &quot;quoted&quot; &#39;x&#39; &lt;tag&gt;&nbsp;end</p>",
+                ),
+            ),
+        )
+        val description = mapper.toManga(dto).description
+        assertEquals("Tom & Jerry \"quoted\" 'x' <tag> end", description)
+    }
+
+    @Test
+    fun `timestamps accept zulu offset and local date time variants`() {
+        val zulu = MdMangaDto(
+            id = "manga-3",
+            attributes = MdMangaAttributes(
+                title = mapOf("en" to "Time"),
+                updatedAt = "2026-12-01T12:30:00Z",
+            ),
+        )
+        assertEquals(
+            Instant.parse("2026-12-01T12:30:00Z").toEpochMilli(),
+            mapper.toManga(zulu).updatedAt,
+        )
+
+        val local = zulu.copy(attributes = zulu.attributes.copy(updatedAt = "2026-12-01T12:30:00"))
+        assertEquals(
+            Instant.parse("2026-12-01T12:30:00Z").toEpochMilli(),
+            mapper.toManga(local).updatedAt,
+        )
+
+        val chapter = mapper.toChapter(
+            MdChapterDto(
+                id = "ch-1",
+                attributes = MdChapterAttributes(
+                    title = "Chapter",
+                    readableAt = "",
+                    publishAt = "2026-01-01T00:00:00Z",
+                    pages = 1,
+                ),
+            ),
+            "manga-3",
+        )
+        assertEquals(Instant.parse("2026-01-01T00:00:00Z").toEpochMilli(), chapter.publishedAt)
+
+        val invalid = zulu.copy(attributes = zulu.attributes.copy(updatedAt = "not-a-timestamp"))
+        assertNull(mapper.toManga(invalid).updatedAt)
     }
 }

@@ -94,7 +94,58 @@ class ManhuasheParserTest {
     }
 
     @Test
-    fun `reader images and category tags parse relative urls with dedupe`() {
+    fun `card covers prefer lazy attrs and srcset and reject placeholder schemes`() {
+        val parser = ManhuasheParser(origin = "https://www.311s.com")
+        val html = """
+            <div class="comic-item">
+              <a href="/comic_1.html" class="comic-cover"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="/lazy/1.webp"></a>
+              <h3><a href="/comic_1.html" title="一">一</a></h3>
+            </div>
+            <div class="comic-item">
+              <a href="/comic_2.html" class="comic-cover"><img src="/static/loading.gif" data-original="//cdn.example/2.webp"></a>
+              <h3><a href="/comic_2.html" title="二">二</a></h3>
+            </div>
+            <div class="comic-item">
+              <a href="/comic_3.html" class="comic-cover"><img src="/placeholder.png" data-lazy-src="/lazy/3.webp"></a>
+              <h3><a href="/comic_3.html" title="三">三</a></h3>
+            </div>
+            <div class="comic-item">
+              <a href="/comic_4.html" class="comic-cover"><img src="/placeholder.png" srcset="/real/4.webp 1x, /real/4@2x.webp 2x"></a>
+              <h3><a href="/comic_4.html" title="四">四</a></h3>
+            </div>
+            <div class="comic-item">
+              <a href="/comic_5.html" class="comic-cover"><img data-src="javascript:void(0)" src="/cover/5.jpg"></a>
+              <h3><a href="/comic_5.html" title="五">五</a></h3>
+            </div>
+            <div class="comic-item">
+              <a href="/comic_6.html" class="comic-cover"><img src="blob:https://www.311s.com/x" data-original="ok"></a>
+              <h3><a href="/comic_6.html" title="六">六</a></h3>
+            </div>
+            <div class="comic-item">
+              <a href="/comic_7.html" class="comic-cover"><img srcset="data:image/gif;base64,R0lGOD 1x, /real/7.webp 2x"></a>
+              <h3><a href="/comic_7.html" title="七">七</a></h3>
+            </div>
+        """.trimIndent()
+
+        val covers = parser.parseCards(html).associate { it.id to it.coverUrl }
+
+        assertEquals("https://www.311s.com/lazy/1.webp", covers["1"])
+        assertEquals("https://cdn.example/2.webp", covers["2"])
+        assertEquals("https://www.311s.com/lazy/3.webp", covers["3"])
+        assertEquals("https://www.311s.com/real/4.webp", covers["4"])
+        assertEquals("https://www.311s.com/cover/5.jpg", covers["5"])
+        assertEquals("https://www.311s.com/ok", covers["6"])
+        assertEquals("https://www.311s.com/real/7.webp", covers["7"])
+
+        val detail = parser.parseMangaPage(
+            """<div class="comic-cover-large"><img src="data:image/gif;base64,AAAA" data-src="/cover/42.webp"></div><h1>星海</h1>""",
+            mangaId = "42",
+        )
+        assertEquals("https://www.311s.com/cover/42.webp", detail.manga.coverUrl)
+    }
+
+    @Test
+    fun `reader images preserve order and duplicates and resolve relative urls with lazy attrs`() {
         val parser = ManhuasheParser(origin = "http://127.0.0.1:9999")
         val pages = parser.parsePages(
             """
@@ -113,15 +164,45 @@ class ManhuasheParserTest {
                 "http://127.0.0.1:9999/a/1.webp",
                 "https://manhua.5um.net/a/2.webp",
                 "http://manhua.5um.net/a/3.webp",
+                "http://127.0.0.1:9999/a/1.webp",
             ),
             pages.map { it.imageUrl },
         )
-        assertEquals(listOf(0, 1, 2), pages.map { it.index })
+        assertEquals(listOf(0, 1, 2, 3), pages.map { it.index })
 
         val defaultPages = ManhuasheParser().parsePages(
             """<div class="comic-content"><img class="comic-image" src="/a.webp"></div>""",
         )
         assertEquals("https://www.311s.com/a.webp", defaultPages.single().imageUrl)
+
+        val lazyPages = ManhuasheParser(origin = "http://127.0.0.1:8888")
+        val resolved = lazyPages.parsePages(
+            """
+            <div class="comic-content">
+              <img class="comic-image" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="/p/1.webp">
+              <img class="comic-image" src="/static/placeholder.png" data-original="https://manhua.5um.net/p/2.webp">
+              <img class="comic-image" src="blob:https://example.com/x" srcset="/p/3.webp 1x, /p/3@2x.webp 2x">
+              <img class="comic-image" src="javascript:void(0)" data-lazy-src="//manhua.5um.net/p/4.webp">
+              <img class="comic-image" src="/p/1.webp">
+              <img class="comic-image" src="/static/loading.gif">
+              <img class="comic-image" src="http://cdn.example/p/5.webp">
+              <img class="comic-image" src="http://127.0.0.1:8888/p/6.webp">
+            </div>
+            """.trimIndent(),
+        )
+        assertEquals(
+            listOf(
+                "http://127.0.0.1:8888/p/1.webp",
+                "https://manhua.5um.net/p/2.webp",
+                "http://127.0.0.1:8888/p/3.webp",
+                "http://manhua.5um.net/p/4.webp",
+                "http://127.0.0.1:8888/p/1.webp",
+                "https://cdn.example/p/5.webp",
+                "http://127.0.0.1:8888/p/6.webp",
+            ),
+            resolved.map { it.imageUrl },
+        )
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 6), resolved.map { it.index })
 
         val tags = parser.parseTags(
             """

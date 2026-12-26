@@ -200,6 +200,7 @@ class CopyMangaParserTest {
         assertThrows(SourceException.Parse::class.java) {
             parser.parseWebPages(key, encryptedPlain)
         }
+        assertTrue(parser.parseWebPages(key, encrypt(key, iv, "[]")).isEmpty())
     }
 
     @Test
@@ -227,12 +228,19 @@ class CopyMangaParserTest {
             parser.parseList("""{"code":404,"message":"not found"}""")
         }
         assertThrows(SourceException.NotFound::class.java) {
+            parser.parseList("""{"code":410,"message":"gone"}""")
+        }
+        assertThrows(SourceException.NotFound::class.java) {
             parser.parseList("""{"code":400,"message":"内容不存在"}""")
         }
         val limited = assertThrows(SourceException.RateLimited::class.java) {
             parser.parseList("""{"code":429,"message":"slow","retry_after":9}""")
         }
         assertEquals(9L, limited.retryAfterSeconds)
+        val limitedSeconds = assertThrows(SourceException.RateLimited::class.java) {
+            parser.parseDetail("""{"code":429,"message":"slow","retry_after_seconds":7}""")
+        }
+        assertEquals(7L, limitedSeconds.retryAfterSeconds)
 
         val serverError = assertThrows(SourceException.Http::class.java) {
             parser.parseDetail("""{"code":500,"message":"server error"}""")

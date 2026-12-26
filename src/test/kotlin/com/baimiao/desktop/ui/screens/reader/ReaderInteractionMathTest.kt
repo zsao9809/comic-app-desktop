@@ -53,6 +53,239 @@ class ReaderInteractionMathTest {
     }
 
     @Test
+    fun `hidden chrome tap reveals without flipping off across modes and directions`() {
+        for (direction in ReadingDirection.entries) {
+            for (zone in ReaderTapZone.entries) {
+                val vertical = resolveReaderTap(
+                    chromeVisibleBefore = false,
+                    zone = zone,
+                    mode = ReaderMode.VERTICAL,
+                    direction = direction,
+                    zoomed = false,
+                )
+                assertTrue(vertical.chromeVisible)
+                assertEquals(PageTurn.NONE, vertical.pageTurn)
+            }
+            val center = resolveReaderTap(
+                chromeVisibleBefore = false,
+                zone = ReaderTapZone.CENTER,
+                mode = ReaderMode.PAGED,
+                direction = direction,
+                zoomed = false,
+            )
+            assertTrue(center.chromeVisible)
+            assertEquals(PageTurn.NONE, center.pageTurn)
+
+            val left = resolveReaderTap(
+                chromeVisibleBefore = false,
+                zone = ReaderTapZone.LEFT,
+                mode = ReaderMode.PAGED,
+                direction = direction,
+                zoomed = false,
+            )
+            assertTrue(left.chromeVisible)
+            assertEquals(
+                if (direction == ReadingDirection.RTL) PageTurn.NEXT else PageTurn.PREVIOUS,
+                left.pageTurn,
+            )
+
+            val right = resolveReaderTap(
+                chromeVisibleBefore = false,
+                zone = ReaderTapZone.RIGHT,
+                mode = ReaderMode.PAGED,
+                direction = direction,
+                zoomed = false,
+            )
+            assertTrue(right.chromeVisible)
+            assertEquals(
+                if (direction == ReadingDirection.RTL) PageTurn.PREVIOUS else PageTurn.NEXT,
+                right.pageTurn,
+            )
+        }
+    }
+
+    @Test
+    fun `hidden chrome tap when zoomed reveals and never turns a page`() {
+        for (zone in ReaderTapZone.entries) {
+            val resolution = resolveReaderTap(
+                chromeVisibleBefore = false,
+                zone = zone,
+                mode = ReaderMode.PAGED,
+                direction = ReadingDirection.LTR,
+                zoomed = true,
+            )
+            assertTrue(resolution.chromeVisible)
+            assertEquals(PageTurn.NONE, resolution.pageTurn)
+        }
+    }
+
+    @Test
+    fun `visible chrome tap hides only on toggle actions and page turns keep chrome visible`() {
+        for (zone in ReaderTapZone.entries) {
+            val vertical = resolveReaderTap(
+                chromeVisibleBefore = true,
+                zone = zone,
+                mode = ReaderMode.VERTICAL,
+                direction = ReadingDirection.LTR,
+                zoomed = false,
+            )
+            assertFalse(vertical.chromeVisible)
+            assertEquals(PageTurn.NONE, vertical.pageTurn)
+
+            val pagedCenter = resolveReaderTap(
+                chromeVisibleBefore = true,
+                zone = ReaderTapZone.CENTER,
+                mode = ReaderMode.PAGED,
+                direction = ReadingDirection.RTL,
+                zoomed = false,
+            )
+            assertFalse(pagedCenter.chromeVisible)
+            assertEquals(PageTurn.NONE, pagedCenter.pageTurn)
+        }
+
+        val pagedLeftLtr = resolveReaderTap(
+            chromeVisibleBefore = true,
+            zone = ReaderTapZone.LEFT,
+            mode = ReaderMode.PAGED,
+            direction = ReadingDirection.LTR,
+            zoomed = false,
+        )
+        assertTrue(pagedLeftLtr.chromeVisible)
+        assertEquals(PageTurn.PREVIOUS, pagedLeftLtr.pageTurn)
+
+        val pagedRightRtl = resolveReaderTap(
+            chromeVisibleBefore = true,
+            zone = ReaderTapZone.RIGHT,
+            mode = ReaderMode.PAGED,
+            direction = ReadingDirection.RTL,
+            zoomed = false,
+        )
+        assertTrue(pagedRightRtl.chromeVisible)
+        assertEquals(PageTurn.PREVIOUS, pagedRightRtl.pageTurn)
+
+        for (zone in ReaderTapZone.entries) {
+            val zoomed = resolveReaderTap(
+                chromeVisibleBefore = true,
+                zone = zone,
+                mode = ReaderMode.PAGED,
+                direction = ReadingDirection.LTR,
+                zoomed = true,
+            )
+            assertFalse(zoomed.chromeVisible)
+            assertEquals(PageTurn.NONE, zoomed.pageTurn)
+        }
+    }
+
+    @Test
+    fun `consecutive taps reveal chrome first and hide it on the next tap`() {
+        var visible = false
+        val first = resolveReaderTap(visible, ReaderTapZone.CENTER, ReaderMode.VERTICAL, ReadingDirection.LTR, zoomed = false)
+        visible = first.chromeVisible
+        assertTrue(visible)
+        assertEquals(PageTurn.NONE, first.pageTurn)
+
+        val second = resolveReaderTap(visible, ReaderTapZone.CENTER, ReaderMode.VERTICAL, ReadingDirection.LTR, zoomed = false)
+        visible = second.chromeVisible
+        assertFalse(visible)
+        assertEquals(PageTurn.NONE, second.pageTurn)
+
+        val third = resolveReaderTap(visible, ReaderTapZone.CENTER, ReaderMode.VERTICAL, ReadingDirection.LTR, zoomed = false)
+        assertTrue(third.chromeVisible)
+        assertEquals(PageTurn.NONE, third.pageTurn)
+    }
+
+    @Test
+    fun `paged side tap while hidden reveals and turns then visible side tap keeps chrome`() {
+        val hiddenSide = resolveReaderTap(false, ReaderTapZone.RIGHT, ReaderMode.PAGED, ReadingDirection.LTR, zoomed = false)
+        assertTrue(hiddenSide.chromeVisible)
+        assertEquals(PageTurn.NEXT, hiddenSide.pageTurn)
+
+        val visibleSide = resolveReaderTap(
+            chromeVisibleBefore = hiddenSide.chromeVisible,
+            zone = ReaderTapZone.LEFT,
+            mode = ReaderMode.PAGED,
+            direction = ReadingDirection.LTR,
+            zoomed = false,
+        )
+        assertTrue(visibleSide.chromeVisible)
+        assertEquals(PageTurn.PREVIOUS, visibleSide.pageTurn)
+
+        val visibleCenter = resolveReaderTap(
+            chromeVisibleBefore = visibleSide.chromeVisible,
+            zone = ReaderTapZone.CENTER,
+            mode = ReaderMode.PAGED,
+            direction = ReadingDirection.LTR,
+            zoomed = false,
+        )
+        assertFalse(visibleCenter.chromeVisible)
+        assertEquals(PageTurn.NONE, visibleCenter.pageTurn)
+    }
+
+    @Test
+    fun `mouse move chrome reveal ignores stationary events and throttles visible resets`() {
+        assertFalse(
+            shouldTouchChromeForMouseMove(
+                chromeVisible = false,
+                lastMouseTouchAtMs = null,
+                nowMs = 1_000L,
+                isRealMouseMove = false,
+            ),
+        )
+        assertFalse(
+            shouldTouchChromeForMouseMove(
+                chromeVisible = true,
+                lastMouseTouchAtMs = 1_000L,
+                nowMs = 1_500L,
+                isRealMouseMove = false,
+            ),
+        )
+
+        // Hidden chrome reveals on the first real mouse movement regardless of throttle history.
+        assertTrue(
+            shouldTouchChromeForMouseMove(
+                chromeVisible = false,
+                lastMouseTouchAtMs = 1_000L,
+                nowMs = 1_001L,
+                isRealMouseMove = true,
+            ),
+        )
+
+        // Visible chrome resets once, then ignores moves until the throttle window elapses.
+        assertTrue(
+            shouldTouchChromeForMouseMove(
+                chromeVisible = true,
+                lastMouseTouchAtMs = null,
+                nowMs = 2_000L,
+                isRealMouseMove = true,
+            ),
+        )
+        assertFalse(
+            shouldTouchChromeForMouseMove(
+                chromeVisible = true,
+                lastMouseTouchAtMs = 2_000L,
+                nowMs = 2_249L,
+                isRealMouseMove = true,
+            ),
+        )
+        assertTrue(
+            shouldTouchChromeForMouseMove(
+                chromeVisible = true,
+                lastMouseTouchAtMs = 2_000L,
+                nowMs = 2_250L,
+                isRealMouseMove = true,
+            ),
+        )
+        assertTrue(
+            shouldTouchChromeForMouseMove(
+                chromeVisible = true,
+                lastMouseTouchAtMs = 2_000L,
+                nowMs = 1_999L,
+                isRealMouseMove = true,
+            ),
+        )
+    }
+
+    @Test
     fun `arrow keys map to next and previous pages per mode and direction`() {
         assertEquals(PageTurn.NEXT, arrowPageTurn(ReaderMode.PAGED, ReadingDirection.LTR, ArrowKey.RIGHT))
         assertEquals(PageTurn.PREVIOUS, arrowPageTurn(ReaderMode.PAGED, ReadingDirection.LTR, ArrowKey.LEFT))

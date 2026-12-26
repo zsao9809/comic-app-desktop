@@ -27,6 +27,22 @@ object Formatters {
     fun dateTime(epochMillis: Long): String =
         runCatching { Instant.ofEpochMilli(epochMillis).atZone(zone).format(dateTime) }.getOrDefault("—")
 
+    /**
+     * Relative timestamp for status lines such as the last update check:
+     * "今天 HH:mm" / "昨天 HH:mm" within the last two days, otherwise "yyyy 年 M 月 d 日 HH:mm".
+     */
+    fun dateTimeCn(epochMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        val zoned = runCatching { Instant.ofEpochMilli(epochMillis).atZone(zone) }.getOrNull() ?: return "—"
+        val today = runCatching { Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate() }.getOrNull() ?: return "—"
+        val date = zoned.toLocalDate()
+        val clock = zoned.format(timeOnly)
+        return when (date) {
+            today -> "今天 $clock"
+            today.minusDays(1) -> "昨天 $clock"
+            else -> "${date.format(fullDate)} $clock"
+        }
+    }
+
     fun time(epochMillis: Long): String =
         runCatching { Instant.ofEpochMilli(epochMillis).atZone(zone).format(timeOnly) }.getOrDefault("—")
 
@@ -48,6 +64,12 @@ object Formatters {
             else -> group
         }
     }
+
+    /**
+     * Clock-only label for history rows: the 今天/昨天/date group heading already carries the day,
+     * so repeating "今天 HH:mm" or the date on every row is redundant.
+     */
+    fun historyClockTime(epochMillis: Long): String = time(epochMillis)
 
     fun pageLabel(pageIndex: Int, pageCount: Int): String {
         val total = pageCount.coerceAtLeast(1)

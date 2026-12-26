@@ -39,6 +39,7 @@ class JmcomicSource(
     override val websiteUrl: String = JmConstants.WEBSITE_URL
     override val isAdultContent: Boolean = true
     override val supportsNetworkReset: Boolean = true
+    override val networkResetLabel: String = "图床"
 
     override val capabilities: SourceCapabilities = SourceCapabilities(
         supportsLatest = true,

@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
@@ -62,6 +62,7 @@ import com.baimiao.desktop.data.download.DownloadState
 import com.baimiao.desktop.data.download.DownloadTask
 import com.baimiao.desktop.ui.components.BaimiaoButton
 import com.baimiao.desktop.ui.components.BaimiaoConfirmDialog
+import com.baimiao.desktop.ui.components.BaimiaoScrollableLazyColumn
 import com.baimiao.desktop.ui.components.EmptyState
 import com.baimiao.desktop.ui.components.Hairline
 import com.baimiao.desktop.ui.components.InlineNotice
@@ -222,6 +223,7 @@ fun DownloadsScreen(
 
     var busyIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pendingDelete by remember { mutableStateOf<DownloadTask?>(null) }
+    val listState = rememberLazyListState()
 
     LaunchedEffect(Unit) {
         try {
@@ -324,7 +326,8 @@ fun DownloadsScreen(
                             )
                         }
                     } else {
-                        LazyColumn(
+                        BaimiaoScrollableLazyColumn(
+                            state = listState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 36.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),

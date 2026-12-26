@@ -26,7 +26,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class ZaimanhuaSourceTest {
@@ -106,7 +109,7 @@ class ZaimanhuaSourceTest {
         assertFalse(source.isOfficial)
         assertTrue(source.isPreviewOnly)
         assertFalse(source.isAdultContent)
-        assertFalse(source.supportsNetworkReset)
+        assertTrue(source.supportsNetworkReset)
         assertEquals("zaimanhua", source.id)
         assertEquals("再漫画", source.name)
         assertEquals("https://www.zaimanhua.com", source.websiteUrl)
@@ -120,6 +123,7 @@ class ZaimanhuaSourceTest {
         val byId = endpoints.associateBy { it.id }
         val filter = byId.getValue("zaimanhua-filter-api")
         assertEquals(SourceEndpointKind.API, filter.kind)
+        assertEquals("分类列表 API", filter.name)
         assertEquals(
             "$apiBase/comic/filter/list?status=0&theme=0&zone=0&cate=0&sortType=1&page=1&size=20",
             filter.url,
@@ -134,18 +138,74 @@ class ZaimanhuaSourceTest {
     }
 
     @Test
-    fun `search sends public json endpoint keyword page size and headers`(): Unit = runBlocking {
-        server.enqueue(jsonResponse(listJson(listOf(42), total = 1)))
+    fun `diagnostic endpoints include backup filter probes with preserved primary ids and names`() {
+        val primaryBase = "https://v4api.test.invalid/app/v1"
+        val backupBase = "https://v3api.test.invalid/app/v1"
+        val custom = ZaimanhuaSource(
+            client = OkHttpClient(),
+            baseUrls = listOf(primaryBase, "", backupBase, primaryBase),
+        )
+
+        val endpoints = custom.diagnosticEndpoints()
+        val filterProbes = endpoints.filter { it.id.startsWith("zaimanhua-filter-api") }
+        val query = "status=0&theme=0&zone=0&cate=0&sortType=1&page=1&size=20"
+
+        assertEquals(5, endpoints.size)
+        assertEquals(endpoints.size, endpoints.map { it.id }.toSet().size)
+        assertEquals(listOf("zaimanhua-filter-api", "zaimanhua-filter-api-2"), filterProbes.map { it.id })
+        assertEquals(listOf("分类列表 API", "分类列表 API（备用 1）"), filterProbes.map { it.name })
+        assertEquals(
+            listOf(
+                "$primaryBase/comic/filter/list?$query",
+                "$backupBase/comic/filter/list?$query",
+            ),
+            filterProbes.map { it.url },
+        )
+        filterProbes.forEach {
+            assertEquals(SourceEndpointKind.API, it.kind)
+            assertEquals("application/json", it.headers["Accept"])
+            assertEquals("zh-CN,zh;q=0.9", it.headers["Accept-Language"])
+        }
+        val byId = endpoints.associateBy { it.id }
+        assertEquals("https://www.zaimanhua.com/", byId.getValue("zaimanhua-website").url)
+        assertEquals(listOf("https://images.zaimanhua.com/", "https://i.zaimanhua.com/"), endpoints.filter { it.kind == SourceEndpointKind.IMAGE }.map { it.url })
+    }
+
+    @Test
+    fun `default endpoints use primary and backup api bases`() {
+        val defaultSource = ZaimanhuaSource(client = OkHttpClient())
+
+        assertEquals(
+            listOf(
+                "https://v4api.zaimanhua.com/app/v1",
+                "https://v3api.zaimanhua.com/app/v1",
+            ),
+            ZaimanhuaSource.DEFAULT_BASE_URLS,
+        )
+        val filterProbes = defaultSource.diagnosticEndpoints().filter { it.id.startsWith("zaimanhua-filter-api") }
+        assertEquals(listOf("zaimanhua-filter-api", "zaimanhua-filter-api-2"), filterProbes.map { it.id })
+        assertEquals(
+            listOf(
+                "https://v4api.zaimanhua.com/app/v1/comic/filter/list?status=0&theme=0&zone=0&cate=0&sortType=1&page=1&size=20",
+                "https://v3api.zaimanhua.com/app/v1/comic/filter/list?status=0&theme=0&zone=0&cate=0&sortType=1&page=1&size=20",
+            ),
+            filterProbes.map { it.url },
+        )
+    }
+
+    @Test
+    fun `search sends current catalog endpoint keyword page size and headers without sort`(): Unit = runBlocking {
+        server.enqueue(jsonResponse(listJson(listOf(42), total = 1, useComicList = true)))
 
         val page = source.search(SearchFilters(query = "星 海/夜"), limit = 20, offset = 0)
         val request = nextRequest()
 
-        assertEquals("/app/v1/search/index", request.requestUrl!!.encodedPath)
+        assertEquals("/api/v1/comic2/search", request.requestUrl!!.encodedPath)
         assertEquals("星 海/夜", request.requestUrl!!.queryParameter("keyword"))
         assertTrue(request.requestUrl!!.encodedQuery!!.contains("keyword=%E6%98%9F%20%E6%B5%B7%2F%E5%A4%9C"))
         assertEquals("1", request.requestUrl!!.queryParameter("page"))
-        assertEquals("0", request.requestUrl!!.queryParameter("sort"))
         assertEquals("20", request.requestUrl!!.queryParameter("size"))
+        assertNull(request.requestUrl!!.queryParameter("sort"))
         assertEquals("application/json", request.getHeader("Accept"))
         assertEquals("zh-CN,zh;q=0.9", request.getHeader("Accept-Language"))
         assertEquals(listOf("42"), page.items.map { it.id })
@@ -153,6 +213,20 @@ class ZaimanhuaSourceTest {
         assertEquals(1, page.total)
         assertFalse(page.hasMore)
         assertEquals(1, page.nextOffset)
+    }
+
+    @Test
+    fun `blank query keeps filter list behavior`(): Unit = runBlocking {
+        server.enqueue(jsonResponse(listJson(listOf(42), total = 1)))
+
+        val page = source.search(SearchFilters(query = "   "), limit = 20, offset = 0)
+        val request = nextRequest()
+
+        assertEquals("/app/v1/comic/filter/list", request.requestUrl!!.encodedPath)
+        assertEquals("1", request.requestUrl!!.queryParameter("sortType"))
+        assertEquals("1", request.requestUrl!!.queryParameter("page"))
+        assertEquals("20", request.requestUrl!!.queryParameter("size"))
+        assertEquals(listOf("42"), page.items.map { it.id })
     }
 
     @Test
@@ -221,6 +295,54 @@ class ZaimanhuaSourceTest {
         assertEquals(30, tail.nextOffset)
         assertEquals(30, tail.total)
         assertFalse(tail.hasMore)
+    }
+
+    @Test
+    fun `positive total is preserved when later pages report null or zero`(): Unit = runBlocking {
+        server.enqueue(jsonResponse(listJson((1..20).toList(), total = 30)))
+        server.enqueue(jsonResponse(listJson((21..30).toList(), total = null)))
+
+        val first = source.popular(limit = 25, offset = 0)
+        assertEquals("1", nextRequest().requestUrl!!.queryParameter("page"))
+        assertEquals("2", nextRequest().requestUrl!!.queryParameter("page"))
+        assertEquals((1..25).map { it.toString() }, first.items.map { it.id })
+        assertEquals(25, first.items.size)
+        assertEquals(30, first.total)
+        assertEquals(25, first.nextOffset)
+        assertTrue(first.hasMore)
+
+        server.enqueue(jsonResponse(listJson((1..20).toList(), total = 30)))
+        server.enqueue(jsonResponse(listJson((21..30).toList(), total = 0)))
+
+        val second = source.popular(limit = 25, offset = 0)
+        assertEquals("1", nextRequest().requestUrl!!.queryParameter("page"))
+        assertEquals("2", nextRequest().requestUrl!!.queryParameter("page"))
+        assertEquals(25, second.items.size)
+        assertEquals(30, second.total)
+        assertEquals(25, second.nextOffset)
+        assertTrue(second.hasMore)
+    }
+
+    @Test
+    fun `page with dropped invalid rows keeps collecting using raw row count`(): Unit = runBlocking {
+        val validRows = (1..19).joinToString(",") { id ->
+            """{"id":$id,"title":"作品$id","authors":"作者$id","types":"奇幻,冒险","status":"连载中","cover":"https://images.zaimanhua.com/$id.png"}"""
+        }
+        val rawPageOne = """{"errno":0,"data":{"list":[$validRows,{"id":0,"title":"无效"}]}}"""
+        server.enqueue(jsonResponse(rawPageOne))
+        server.enqueue(jsonResponse(listJson((21..26).toList(), total = null)))
+
+        val page = source.popular(limit = 25, offset = 0)
+        val firstRequest = nextRequest()
+        val secondRequest = nextRequest()
+
+        assertEquals("1", firstRequest.requestUrl!!.queryParameter("page"))
+        assertEquals("2", secondRequest.requestUrl!!.queryParameter("page"))
+        assertEquals((1..19).toList() + (21..26).toList(), page.items.map { it.id.toInt() })
+        assertEquals(25, page.items.size)
+        assertEquals(25, page.nextOffset)
+        assertFalse(page.hasMore)
+        assertNull(page.total)
     }
 
     @Test
@@ -294,6 +416,18 @@ class ZaimanhuaSourceTest {
     }
 
     @Test
+    fun `pages maps missing data and empty pages to parse and not found`(): Unit = runBlocking {
+        server.enqueue(jsonResponse("""{"errno":0,"data":null}"""))
+        expectSourceError(SourceException.Parse::class.java) { source.pages("42:101") }
+
+        server.enqueue(jsonResponse("""{"errno":0,"data":{"data":{"page_url":[],"page_url_hd":[]}}}"""))
+        expectSourceError(SourceException.NotFound::class.java) { source.pages("42:101") }
+
+        server.enqueue(jsonResponse("""{"errno":2,"errmsg":"gone"}"""))
+        expectSourceError(SourceException.NotFound::class.java) { source.pages("42:101") }
+    }
+
+    @Test
     fun `detail retries once with injected delay and skips retry for not found or rate limited`(): Unit = runBlocking {
         server.enqueue(jsonResponse("""{"errno":500,"errmsg":"boom"}"""))
         server.enqueue(jsonResponse(DETAIL_JSON))
@@ -364,6 +498,122 @@ class ZaimanhuaSourceTest {
     }
 
     @Test
+    fun `search fails over on invalid json and reset clears sticky preference`(): Unit = runBlocking {
+        val primary = MockWebServer()
+        val backup = MockWebServer()
+        primary.start()
+        backup.start()
+        try {
+            val primaryPaths = CopyOnWriteArrayList<String>()
+            val backupPaths = CopyOnWriteArrayList<String>()
+            val primaryHealthy = AtomicBoolean(false)
+            primary.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    primaryPaths += request.requestUrl!!.encodedPath
+                    return if (primaryHealthy.get()) {
+                        jsonResponse(listJson(listOf(42), total = 1, useComicList = true))
+                    } else {
+                        MockResponse()
+                            .setResponseCode(200)
+                            .setHeader("Content-Type", "text/html")
+                            .setBody("<html>not json</html>")
+                    }
+                }
+            }
+            backup.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    backupPaths += request.requestUrl!!.encodedPath
+                    return jsonResponse(listJson(listOf(42), total = 1, useComicList = true))
+                }
+            }
+            val resilient = ZaimanhuaSource(
+                client = OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build(),
+                baseUrls = listOf(
+                    primary.url("/app/v1").toString().trimEnd('/'),
+                    backup.url("/app/v1").toString().trimEnd('/'),
+                ),
+            )
+            assertTrue(resilient.supportsNetworkReset)
+
+            val first = resilient.search(SearchFilters(query = "星海"), limit = 20, offset = 0)
+            assertEquals(listOf("42"), first.items.map { it.id })
+            assertEquals(listOf("/api/v1/comic2/search"), primaryPaths)
+            assertEquals(listOf("/api/v1/comic2/search"), backupPaths)
+
+            val second = resilient.search(SearchFilters(query = "星海"), limit = 20, offset = 0)
+            assertEquals(listOf("42"), second.items.map { it.id })
+            assertEquals(listOf("/api/v1/comic2/search"), primaryPaths)
+            assertEquals(listOf("/api/v1/comic2/search", "/api/v1/comic2/search"), backupPaths)
+
+            primaryHealthy.set(true)
+            assertTrue(resilient.resetNetworkState())
+            val third = resilient.search(SearchFilters(query = "星海"), limit = 20, offset = 0)
+            assertEquals(listOf("42"), third.items.map { it.id })
+            assertEquals(listOf("/api/v1/comic2/search", "/api/v1/comic2/search"), primaryPaths)
+            assertEquals(listOf("/api/v1/comic2/search", "/api/v1/comic2/search"), backupPaths)
+        } finally {
+            primary.shutdown()
+            backup.shutdown()
+        }
+    }
+
+    @Test
+    fun `endpoint store remembers backup preference and reset clears it`(): Unit = runBlocking {
+        val primary = MockWebServer()
+        val backup = MockWebServer()
+        primary.start()
+        backup.start()
+        try {
+            val primaryPaths = CopyOnWriteArrayList<String>()
+            val backupPaths = CopyOnWriteArrayList<String>()
+            val primaryHealthy = AtomicBoolean(false)
+            primary.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    primaryPaths += request.requestUrl!!.encodedPath
+                    return if (primaryHealthy.get()) {
+                        jsonResponse(DETAIL_JSON)
+                    } else {
+                        MockResponse().setResponseCode(500)
+                    }
+                }
+            }
+            backup.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    backupPaths += request.requestUrl!!.encodedPath
+                    return jsonResponse(DETAIL_JSON)
+                }
+            }
+            val store = RecordingEndpointStore()
+            val baseUrls = listOf(
+                primary.url("/app/v1").toString().trimEnd('/'),
+                backup.url("/app/v1").toString().trimEnd('/'),
+            )
+            val client = OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build()
+
+            val first = ZaimanhuaSource(client = client, baseUrls = baseUrls, endpointStore = store)
+            assertEquals("星海", first.detail("42").title)
+            assertEquals(listOf("/app/v1/comic/detail/42"), primaryPaths)
+            assertEquals(listOf("/app/v1/comic/detail/42"), backupPaths)
+            assertTrue(store.values.isNotEmpty())
+
+            primaryHealthy.set(true)
+            val second = ZaimanhuaSource(client = client, baseUrls = baseUrls, endpointStore = store)
+            assertEquals("星海", second.detail("43").title)
+            assertEquals(listOf("/app/v1/comic/detail/42"), primaryPaths)
+            assertEquals(listOf("/app/v1/comic/detail/42", "/app/v1/comic/detail/43"), backupPaths)
+
+            assertTrue(second.resetNetworkState())
+            assertTrue(store.values.isEmpty())
+            assertEquals("星海", second.detail("44").title)
+            assertEquals(listOf("/app/v1/comic/detail/42", "/app/v1/comic/detail/44"), primaryPaths)
+            assertEquals(listOf("/app/v1/comic/detail/42", "/app/v1/comic/detail/43"), backupPaths)
+        } finally {
+            primary.shutdown()
+            backup.shutdown()
+        }
+    }
+
+    @Test
     fun `concurrent detail requests share a single fetch`(): Unit = runBlocking {
         server.enqueue(jsonResponse(DETAIL_JSON))
         coroutineScope {
@@ -373,6 +623,33 @@ class ZaimanhuaSourceTest {
             assertEquals(2, chapters.await().items.size)
         }
         assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `detail fetch for different ids can proceed concurrently across stripes`(): Unit = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                when (request.requestUrl?.encodedPath) {
+                    "/app/v1/comic/detail/1" -> {
+                        started.complete(Unit)
+                        release.await(3, TimeUnit.SECONDS)
+                        jsonResponse(DETAIL_JSON)
+                    }
+                    "/app/v1/comic/detail/2" -> jsonResponse(DETAIL_JSON)
+                    else -> jsonResponse("""{"errno":2}""")
+                }
+        }
+        val first = async(Dispatchers.Default) { source.detail("1") }
+        try {
+            withTimeout(5_000L) { started.await() }
+            val second = withTimeout(1_500L) { source.detail("2") }
+            assertEquals("2", second.id)
+        } finally {
+            release.countDown()
+        }
+        assertEquals("1", first.await().id)
     }
 
     @Test
@@ -455,6 +732,20 @@ class ZaimanhuaSourceTest {
         val key = if (useComicList) "comicList" else "list"
         val totalPart = if (total != null) ""","total":$total""" else ""
         return """{"errno":0,"data":{"$key":[$items]$totalPart}}"""
+    }
+
+    private class RecordingEndpointStore : EndpointPreferenceStore {
+        val values = mutableMapOf<String, String>()
+
+        override fun get(key: String): String? = values[key]
+
+        override fun put(key: String, value: String) {
+            values[key] = value
+        }
+
+        override fun remove(key: String) {
+            values.remove(key)
+        }
     }
 
     private companion object {

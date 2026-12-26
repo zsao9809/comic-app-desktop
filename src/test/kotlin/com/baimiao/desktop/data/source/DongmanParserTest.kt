@@ -1,6 +1,7 @@
 package com.baimiao.desktop.data.source
 
 import com.baimiao.desktop.core.model.PublicationStatus
+import com.baimiao.desktop.core.model.SourceException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,6 +9,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DongmanParserTest {
+
+    private fun expectSourceError(block: () -> Unit): SourceException {
+        try {
+            block()
+        } catch (e: SourceException) {
+            return e
+        }
+        throw AssertionError("Expected SourceException")
+    }
 
     @Test
     fun `search response maps catalog metadata`() {
@@ -140,5 +150,155 @@ class DongmanParserTest {
         assertEquals("https://cdn.example/a.jpg", DongmanParser.absoluteCover("https://cdn.example/a.jpg"))
         assertNull(DongmanParser.absoluteCover("  "))
         assertFalse(DongmanParser.absoluteCover("https://x/y.jpg")!!.startsWith("//"))
+    }
+
+    @Test
+    fun `absolute cover rejects unsafe schemes and resolves relative paths`() {
+        assertNull(DongmanParser.absoluteCover("data:image/png;base64,AA"))
+        assertNull(DongmanParser.absoluteCover("blob:https://example.invalid/1"))
+        assertNull(DongmanParser.absoluteCover("javascript:alert(1)"))
+        assertNull(DongmanParser.absoluteCover("file:///etc/passwd"))
+        assertNull(DongmanParser.absoluteCover("  "))
+        assertEquals("https://cdn.dongmanmanhua.cn/relative.jpg", DongmanParser.absoluteCover("relative.jpg"))
+        assertEquals("https://cdn.dongmanmanhua.cn/trimmed.jpg", DongmanParser.absoluteCover("  /trimmed.jpg  "))
+    }
+
+    @Test
+    fun `manga page rejects deleted login cloudflare and generic error pages`() {
+        val deleted = expectSourceError {
+            DongmanParser.parseMangaPage(
+                """<html><head><title>404 - 咚漫</title></head><body><div class="error">该作品已删除或下架</div></body></html>""",
+                "42",
+            )
+        }
+        assertTrue(deleted is SourceException.NotFound)
+
+        val deletedHeading = expectSourceError {
+            DongmanParser.parseMangaPage(
+                """<html><body><h1 class="subj">作品已下架</h1><div class="summary">已下架</div></body></html>""",
+                "42",
+            )
+        }
+        assertTrue(deletedHeading is SourceException.NotFound)
+
+        val cloudflare = expectSourceError {
+            DongmanParser.parseMangaPage(
+                """<html><head><title>Just a moment...</title></head><body>Checking your browser before accessing</body></html>""",
+                "42",
+            )
+        }
+        assertTrue(cloudflare is SourceException.Parse)
+
+        val login = expectSourceError {
+            DongmanParser.parseMangaPage(
+                """<html><head><title>咚漫</title></head><body><div class="login">请登录后继续</div></body></html>""",
+                "42",
+            )
+        }
+        assertTrue(login is SourceException.Parse)
+
+        val blank = expectSourceError { DongmanParser.parseMangaPage("   ", "42") }
+        assertTrue(blank is SourceException.Parse)
+
+        val unnamedEmpty = expectSourceError {
+            DongmanParser.parseMangaPage("""<html><body><h1 class="subj">未命名作品</h1></body></html>""", "42")
+        }
+        assertTrue(unnamedEmpty is SourceException.Parse)
+    }
+
+    @Test
+    fun `manga page accepts a meaningful title without chapters but rejects blocked variants`() {
+        val detail = DongmanParser.parseMangaPage(
+            """<html><body><h1 class="subj">星海</h1></body></html>""",
+            "42",
+        )
+        assertEquals("星海", detail.comic.title)
+        assertTrue(detail.chapters.isEmpty())
+
+        val blocked = expectSourceError {
+            DongmanParser.parseMangaPage(
+                """<html><body><h1 class="subj">星海</h1><p>请登录后继续</p></body></html>""",
+                "42",
+            )
+        }
+        assertTrue(blocked is SourceException.Parse)
+    }
+
+    @Test
+    fun `cards validate page structure and reject error pages`() {
+        val structuredEmpty = DongmanParser.parseCards("""<html><body><ul class="card_list"></ul></body></html>""")
+        assertTrue(structuredEmpty.isEmpty())
+
+        val notFound = expectSourceError {
+            DongmanParser.parseCards("""<html><head><title>404</title></head><body>页面不存在</body></html>""")
+        }
+        assertTrue(notFound is SourceException.NotFound)
+
+        val cloudflare = expectSourceError {
+            DongmanParser.parseCards(
+                """<html><head><title>Just a moment...</title></head><body>Checking your browser</body></html>""",
+            )
+        }
+        assertTrue(cloudflare is SourceException.Parse)
+
+        val blank = expectSourceError { DongmanParser.parseCards("   ") }
+        assertTrue(blank is SourceException.Parse)
+    }
+
+    @Test
+    fun `cards support lazy cover attributes and skip unsafe sources`() {
+        val html = """
+            <ul>
+              <li data-title-no="1"><div class="subj">懒加载</div><img src="  " data-src="/lazy.jpg"></li>
+              <li data-title-no="2"><div class="subj">优先 src</div><img src="https://cdn.example/src.jpg" data-src="/ignored.jpg"></li>
+              <li data-title-no="3"><div class="subj">响应式</div><img srcset="/set.jpg 1x, /set2.jpg 2x"></li>
+              <li data-title-no="4"><div class="subj">非法协议</div><img src="javascript:alert(1)" data-src="data:image/png;base64,AA"></li>
+              <li data-title-no="5"><div class="subj">裁剪空白</div><img src=" /trim.jpg "></li>
+            </ul>
+        """.trimIndent()
+        val items = DongmanParser.parseCards(html)
+        assertEquals(listOf("1", "2", "3", "4", "5"), items.map { it.id })
+        assertEquals("https://cdn.dongmanmanhua.cn/lazy.jpg", items[0].coverUrl)
+        assertEquals("https://cdn.example/src.jpg", items[1].coverUrl)
+        assertEquals("https://cdn.dongmanmanhua.cn/set.jpg", items[2].coverUrl)
+        assertNull(items[3].coverUrl)
+        assertEquals("https://cdn.dongmanmanhua.cn/trim.jpg", items[4].coverUrl)
+    }
+
+    @Test
+    fun `viewer page handles quotes escapes relative urls and comments`() {
+        val html = """
+            <script>
+            // imageList = [{"url":"https://bogus.example/comment.jpg"}];
+            /* imageList = [{"url":"https://bogus.example/block.jpg"}]; */
+            <!-- imageList = [{"url":"https://bogus.example/htmlcomment.jpg"}]; -->
+            var imageList = [
+              {'url' : 'https:\/\/cdn.dongmanmanhua.cn\/1.jpg'},
+              { "url" : "https:\/\/cdn.dongmanmanhua.cn\/2.jpg" },
+              {"url":"\u002Fimg\/relative.jpg"},
+              {"url":"//cdn.example/protocol.jpg"},
+              {"url":"data:image/png;base64,AA"},
+              {"url":"   "}
+            ];
+            </script>
+        """.trimIndent()
+        val pages = DongmanParser.parseViewerPages(html)
+        assertEquals(
+            listOf(
+                "https://cdn.dongmanmanhua.cn/1.jpg",
+                "https://cdn.dongmanmanhua.cn/2.jpg",
+                "https://cdn.dongmanmanhua.cn/img/relative.jpg",
+                "https://cdn.example/protocol.jpg",
+            ),
+            pages.map { it.imageUrl },
+        )
+        assertEquals(listOf(0, 1, 2, 3), pages.map { it.index })
+    }
+
+    @Test
+    fun `viewer page supports quoted imageList json key`() {
+        val html = """<script>window.__DATA__ = {"imageList":[{"url":"https:\/\/cdn.dongmanmanhua.cn\/j.jpg"}]};</script>"""
+        val pages = DongmanParser.parseViewerPages(html)
+        assertEquals(listOf("https://cdn.dongmanmanhua.cn/j.jpg"), pages.map { it.imageUrl })
     }
 }

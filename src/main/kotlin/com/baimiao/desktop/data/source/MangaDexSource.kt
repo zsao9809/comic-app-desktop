@@ -12,6 +12,11 @@ import com.baimiao.desktop.core.model.SourceEndpointKind
 import com.baimiao.desktop.core.model.SourceEndpointProbe
 import com.baimiao.desktop.core.model.SourceException
 import com.baimiao.desktop.core.model.SourceTag
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -89,20 +94,22 @@ class MangaDexSource(
     }
 
     override suspend fun detail(mangaId: String): Comic = guardedSource {
+        if (mangaId.isBlank()) throw SourceException.NotFound()
         val url = "$baseUrl/manga/".toHttpUrlOrNull()
             ?.newBuilder()
             ?.addPathSegment(mangaId)
             ?.build()
             ?.toString()
             ?: throw SourceException.Parse()
-        val response = decodeSourceJson<MdMangaResponse>(
-            fetchText(url, listOf("includes[]" to "cover_art", "includes[]" to "author", "includes[]" to "artist")),
-        )
+        val text = fetchText(url, listOf("includes[]" to "cover_art", "includes[]" to "author", "includes[]" to "artist"))
+        validateMangaDexEnvelope(text)
+        val response = decodeSourceJson<MdMangaResponse>(text)
         if (response.data.id.isBlank()) throw SourceException.Parse()
         mapper.toManga(response.data)
     }
 
     override suspend fun chapters(mangaId: String, offset: Int, limit: Int): ChapterListPage = guardedSource {
+        if (mangaId.isBlank()) throw SourceException.NotFound()
         val safeOffset = offset.coerceAtLeast(0)
         val url = "$baseUrl/manga/".toHttpUrlOrNull()
             ?.newBuilder()
@@ -125,7 +132,9 @@ class MangaDexSource(
             add("includeFutureUpdates" to "0")
             add("includeUnavailable" to "0")
         }
-        val response = decodeSourceJson<MdChapterFeedResponse>(fetchText(url, params))
+        val text = fetchText(url, params)
+        validateMangaDexEnvelope(text, expectData = true, dataMustBeArray = true)
+        val response = decodeSourceJson<MdChapterFeedResponse>(text)
         val items = response.data
             .map { mapper.toChapter(it, mangaId) }
             .filter { it.isReadable && it.pageCount > 0 }
@@ -140,22 +149,46 @@ class MangaDexSource(
     }
 
     override suspend fun pages(chapterId: String, dataSaver: Boolean): List<ComicPage> = guardedSource {
+        if (chapterId.isBlank()) throw SourceException.NotFound()
         val url = "$baseUrl/at-home/server/".toHttpUrlOrNull()
             ?.newBuilder()
             ?.addPathSegment(chapterId)
             ?.build()
             ?.toString()
             ?: throw SourceException.Parse()
-        val response = decodeSourceJson<MdAtHomeResponse>(fetchText(url))
-        val useSaver = dataSaver && response.chapter.dataSaver.isNotEmpty()
-        val filenames = if (useSaver) response.chapter.dataSaver else response.chapter.data
-        if (response.baseUrl.isBlank() || response.chapter.hash.isBlank() || filenames.isEmpty()) {
+        val text = fetchText(url)
+        validateMangaDexEnvelope(text, expectData = false)
+        val response = decodeSourceJson<MdAtHomeResponse>(text)
+
+        val hash = response.chapter.hash.trim()
+        val primary = response.chapter.data.map { it.trim() }.filter { it.isNotEmpty() }
+        val saver = response.chapter.dataSaver.map { it.trim() }.filter { it.isNotEmpty() }
+        if (hash.isEmpty() || (primary.isEmpty() && saver.isEmpty())) {
             throw SourceException.NotFound()
         }
+
+        val rawBase = response.baseUrl.trim().trimEnd('/')
+        val base = rawBase.toHttpUrlOrNull()
+        if (base == null || (base.scheme != "http" && base.scheme != "https")) {
+            throw SourceException.Parse()
+        }
+
+        val useSaver = when {
+            dataSaver && saver.isNotEmpty() -> true
+            !dataSaver && primary.isEmpty() && saver.isNotEmpty() -> true
+            else -> false
+        }
+        val filenames = if (useSaver) saver else primary
+        if (filenames.isEmpty()) throw SourceException.NotFound()
         val mode = if (useSaver) "data-saver" else "data"
-        val base = response.baseUrl.trimEnd('/')
         filenames.mapIndexed { index, filename ->
-            ComicPage(index = index, imageUrl = "$base/$mode/${response.chapter.hash}/$filename")
+            val imageUrl = base.newBuilder()
+                .addPathSegment(mode)
+                .addPathSegment(hash)
+                .addPathSegment(filename)
+                .build()
+                .toString()
+            ComicPage(index = index, imageUrl = imageUrl)
         }
     }
 
@@ -164,7 +197,14 @@ class MangaDexSource(
         snapshot.first?.let { return it }
         val epoch = snapshot.second
         return guardedSource {
-            val response = decodeSourceJson<MdTagListResponse>(fetchText("$baseUrl/manga/tag"))
+            val text = fetchText("$baseUrl/manga/tag")
+            validateMangaDexEnvelope(
+                text,
+                expectData = true,
+                dataMustBeArray = true,
+                requireNonEmptyData = true,
+            )
+            val response = decodeSourceJson<MdTagListResponse>(text)
             val mapped = mapper.toTags(response.data)
             synchronized(tagsLock) {
                 if (cacheEpoch == epoch) cachedTags = mapped
@@ -246,13 +286,15 @@ class MangaDexSource(
             }
             add("hasAvailableChapters" to "true")
         }
-        return decodeSourceJson(fetchText("$baseUrl/manga", params))
+        val text = fetchText("$baseUrl/manga", params)
+        validateMangaDexEnvelope(text, expectData = true, dataMustBeArray = true)
+        return decodeSourceJson(text)
     }
 
     private suspend fun fetchText(url: String, params: List<Pair<String, String>> = emptyList()): String {
-        rateLimiter.acquire()
         val builder = url.toHttpUrlOrNull()?.newBuilder() ?: throw SourceException.Parse()
         params.forEach { (name, value) -> builder.addQueryParameter(name, value) }
+        rateLimiter.acquire()
         val request = Request.Builder()
             .url(builder.build())
             .baimiaoLanguage()
@@ -279,4 +321,63 @@ class MangaDexSource(
         private const val MAX_LIMIT = 100
         private const val MAX_CHAPTER_LIMIT = 100
     }
+}
+
+private fun validateMangaDexEnvelope(
+    text: String,
+    expectData: Boolean = true,
+    dataMustBeArray: Boolean = false,
+    requireNonEmptyData: Boolean = false,
+): JsonObject {
+    val element = try {
+        sourceJson.parseToJsonElement(text)
+    } catch (e: SerializationException) {
+        throw SourceException.Parse(e)
+    } catch (e: IllegalArgumentException) {
+        throw SourceException.Parse(e)
+    }
+    val root = element as? JsonObject ?: throw SourceException.Parse()
+    val result = (root["result"] as? JsonPrimitive)?.content?.trim()
+    if (!result.equals("ok", ignoreCase = true)) {
+        throw mangaDexEnvelopeError(root)
+    }
+    if (expectData) {
+        val data = root["data"]
+        if (data == null || data === JsonNull) throw SourceException.Parse()
+        if (dataMustBeArray) {
+            val array = data as? JsonArray ?: throw SourceException.Parse()
+            if (requireNonEmptyData && array.isEmpty()) throw SourceException.Parse()
+        }
+    }
+    return root
+}
+
+private fun mangaDexEnvelopeError(root: JsonObject): SourceException {
+    val errors = root["errors"] as? JsonArray
+    if (errors != null) {
+        var fallbackMessage: String? = null
+        for (element in errors) {
+            val error = element as? JsonObject ?: continue
+            val message = sequenceOf("detail", "title", "message", "id")
+                .mapNotNull { key ->
+                    (error[key] as? JsonPrimitive)
+                        ?.takeIf { it.isString }
+                        ?.content?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                }
+                .firstOrNull()
+                ?.take(512)
+            if (fallbackMessage == null) fallbackMessage = message
+            val status = (error["status"] as? JsonPrimitive)?.content?.trim()?.toIntOrNull()
+            if (status != null && status in 400..599) {
+                return when (status) {
+                    404, 410 -> SourceException.NotFound()
+                    429 -> SourceException.RateLimited()
+                    else -> SourceException.Http(status, message)
+                }
+            }
+        }
+        if (fallbackMessage != null) return SourceException.Parse(IllegalStateException(fallbackMessage))
+    }
+    return SourceException.Parse()
 }

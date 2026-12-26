@@ -56,6 +56,7 @@ class ZaimanhuaParserTest {
         val items = parser.parseList(body)
 
         assertEquals(57, page.total)
+        assertEquals(3, page.rawCount)
         assertEquals(listOf("42", "43"), page.items.map { it.id })
         assertEquals(items, page.items)
         val first = items.first()
@@ -70,9 +71,49 @@ class ZaimanhuaParserTest {
         assertEquals("第8话", items.last().latestChapter)
         assertEquals("悬疑", items.last().tags.single())
 
-        val empty = parser.parseListPage("""{"errno":0}""")
-        assertTrue(empty.items.isEmpty())
-        assertEquals(null, empty.total)
+        assertThrows(SourceException.Parse::class.java) {
+            parser.parseListPage("""{"errno":0}""")
+        }
+        val nullTail = parser.parseListPage(
+            """{"errno":0,"errmsg":"","data":{"comicList":null,"totalNum":19}}""",
+        )
+        assertTrue(nullTail.items.isEmpty())
+        assertEquals(19, nullTail.total)
+        assertEquals(0, nullTail.rawCount)
+
+        val emptyData = parser.parseListPage("""{"errno":0,"data":{}}""")
+        assertTrue(emptyData.items.isEmpty())
+        assertEquals(null, emptyData.total)
+    }
+
+    @Test
+    fun `list errno nullable tails and url normalization map as expected`() {
+        assertThrows(SourceException.NotFound::class.java) {
+            parser.parseList("""{"errno":2,"errmsg":"gone"}""")
+        }
+        assertThrows(SourceException.Parse::class.java) {
+            parser.parseList("""{"errno":500,"errmsg":"boom"}""")
+        }
+        assertThrows(SourceException.Parse::class.java) {
+            parser.parseList("""{"errno":0,"data":null}""")
+        }
+        assertThrows(SourceException.RateLimited::class.java) {
+            parser.parseList("""{"errno":429,"errmsg":"slow"}""")
+        }
+
+        val raw = parser.parseListPage(
+            """
+            {"errno":0,"data":{"list":[
+              {"id":1,"title":"星海","cover":"//images.zaimanhua.com/1.png"},
+              {"id":0,"title":"无效"},
+              {"id":2,"title":"夜航","cover":"/covers/2.png"}
+            ]}}
+            """.trimIndent(),
+        )
+        assertEquals(2, raw.items.size)
+        assertEquals(3, raw.rawCount)
+        assertEquals("https://images.zaimanhua.com/1.png", raw.items[0].coverUrl)
+        assertEquals("https://www.zaimanhua.com/covers/2.png", raw.items[1].coverUrl)
     }
 
     @Test
@@ -125,6 +166,38 @@ class ZaimanhuaParserTest {
     }
 
     @Test
+    fun `detail filters unreadable chapters and normalizes protocol relative cover`() {
+        val page = parser.parseDetail(
+            """
+            {
+              "errno": 0,
+              "data": {
+                "data": {
+                  "id": 42,
+                  "title": "星海",
+                  "cover": "//images.zaimanhua.com/42.png",
+                  "chapters": [
+                    {
+                      "title": "连载",
+                      "data": [
+                        {"chapter_id": 101, "chapter_name": "第2话 夜航", "canRead": true},
+                        {"chapter_id": 100, "chapter_name": "第1话 启程", "canRead": false},
+                        {"chapter_id": 99, "chapter_name": "第3话 待定"}
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+            """.trimIndent(),
+            mangaId = "42",
+        )
+
+        assertEquals("https://images.zaimanhua.com/42.png", page.manga.coverUrl)
+        assertEquals(listOf("42:101", "42:99"), page.chapters.map { it.id })
+    }
+
+    @Test
     fun `detail null group data and missing optional fields map empty safely`() {
         val page = parser.parseDetail(
             """
@@ -171,6 +244,9 @@ class ZaimanhuaParserTest {
             parser.parseDetail("""{"errno": 0, "data": {}}""", mangaId = "42")
         }
         assertThrows(SourceException.Parse::class.java) {
+            parser.parseDetail("""{"errno": 0}""", mangaId = "42")
+        }
+        assertThrows(SourceException.Parse::class.java) {
             parser.parseDetail("""{not-json""", mangaId = "42")
         }
         assertThrows(SourceException.Parse::class.java) {
@@ -212,11 +288,54 @@ class ZaimanhuaParserTest {
         assertEquals(listOf("https://images.zaimanhua.com/sd/1.jpg"), sdFallback.map { it.imageUrl })
 
         assertTrue(parser.parsePages("""{"errno":0,"data":{"data":{}}}""").isEmpty())
+        assertThrows(SourceException.Parse::class.java) {
+            parser.parsePages("""{"errno":0}""")
+        }
+        assertThrows(SourceException.Parse::class.java) {
+            parser.parsePages("""{"errno":0,"data":{}}""")
+        }
+        assertThrows(SourceException.Parse::class.java) {
+            parser.parsePages("""{"errno":0,"data":{"data":null}}""")
+        }
         assertThrows(SourceException.NotFound::class.java) {
             parser.parsePages("""{"errno":2,"errmsg":"gone"}""")
         }
         assertThrows(SourceException.Parse::class.java) {
             parser.parsePages("""{bad""")
         }
+    }
+
+    @Test
+    fun `pages normalize protocol relative and relative urls preserving order and dedupe`() {
+        val pages = parser.parsePages(
+            """
+            {
+              "errno": 0,
+              "data": {
+                "data": {
+                  "page_url": [],
+                  "page_url_hd": [
+                    "//images.zaimanhua.com/hd/1.jpg",
+                    "/hd/2.jpg",
+                    "https://images.zaimanhua.com/hd/3.jpg",
+                    "/hd/4.jpg",
+                    "/hd/4.jpg"
+                  ]
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf(
+                "https://images.zaimanhua.com/hd/1.jpg",
+                "https://www.zaimanhua.com/hd/2.jpg",
+                "https://images.zaimanhua.com/hd/3.jpg",
+                "https://www.zaimanhua.com/hd/4.jpg",
+            ),
+            pages.map { it.imageUrl },
+        )
+        assertEquals(listOf(0, 1, 2, 3), pages.map { it.index })
     }
 }

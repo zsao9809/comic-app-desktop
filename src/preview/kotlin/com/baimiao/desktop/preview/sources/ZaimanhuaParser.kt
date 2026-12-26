@@ -18,9 +18,10 @@ internal data class ZaimanhuaListResponse(
 
 @Serializable
 internal data class ZaimanhuaListData(
-    val comicList: List<ZaimanhuaListItem> = emptyList(),
-    val list: List<ZaimanhuaListItem> = emptyList(),
+    val comicList: List<ZaimanhuaListItem>? = null,
+    val list: List<ZaimanhuaListItem>? = null,
     val total: Int? = null,
+    val totalNum: Int? = null,
 )
 
 @Serializable
@@ -110,6 +111,7 @@ internal data class ZaimanhuaMangaPage(
 internal data class ZaimanhuaListPage(
     val items: List<Comic>,
     val total: Int?,
+    val rawCount: Int = items.size,
 )
 
 /** JSON parser ported from the Android Zaimanhua source (MIT). */
@@ -120,34 +122,31 @@ internal class ZaimanhuaParser(
 
     fun parseListPage(body: String): ZaimanhuaListPage {
         val response = decodeSourceJson<ZaimanhuaListResponse>(body)
-        if (response.errno != 0) {
-            throw SourceException.Parse(
-                IllegalStateException("Zaimanhua list errno=${response.errno}: ${response.errmsg.orEmpty()}"),
-            )
-        }
-        val data = response.data
-        val items = data?.comicList.orEmpty() + data?.list.orEmpty()
+        requireSuccess(response.errno, response.errmsg, "list")
+        val data = response.data ?: throw SourceException.Parse(
+            IllegalStateException("Missing Zaimanhua list data"),
+        )
+        val items = data.comicList.orEmpty() + data.list.orEmpty()
         val comics = items
             .distinctBy { item -> item.comic_id.takeIf { id -> id > 0 } ?: item.id }
             .mapNotNull(::toManga)
-        return ZaimanhuaListPage(items = comics, total = data?.total)
+        return ZaimanhuaListPage(
+            items = comics,
+            total = data.total ?: data.totalNum,
+            rawCount = items.size,
+        )
     }
 
     fun parseDetail(body: String, mangaId: String): ZaimanhuaMangaPage {
         val response = decodeSourceJson<ZaimanhuaDetailResponse>(body)
-        when (response.errno) {
-            0 -> Unit
-            2 -> throw SourceException.NotFound()
-            else -> throw SourceException.Parse(
-                IllegalStateException("Zaimanhua detail errno=${response.errno}: ${response.errmsg.orEmpty()}"),
-            )
-        }
+        requireSuccess(response.errno, response.errmsg, "detail")
         val data = response.data?.data ?: throw SourceException.Parse(
             IllegalStateException("Missing Zaimanhua detail data"),
         )
         val chapters = data.chapters.orEmpty().flatMap { group ->
             group.data.orEmpty().mapNotNull { chapter ->
                 if (chapter.chapter_id <= 0) return@mapNotNull null
+                if (chapter.canRead == false) return@mapNotNull null
                 val title = chapter.chapter_name?.trim()?.takeIf { it.isNotEmpty() }
                     ?: chapter.chapter_title?.trim()?.takeIf { it.isNotEmpty() }
                     ?: "第 ${chapter.chapter_id} 话"
@@ -173,7 +172,7 @@ internal class ZaimanhuaParser(
             id = mangaId,
             title = data.title.takeIf { it.isNotBlank() } ?: "未命名作品",
             description = data.description?.trim()?.takeIf { it.isNotEmpty() },
-            coverUrl = data.cover?.takeIf { it.isNotBlank() },
+            coverUrl = normalizeUrl(data.cover),
             author = data.authors.orEmpty().map { it.tag_name }.filter { it.isNotBlank() }
                 .distinct()
                 .joinToString(", ")
@@ -191,19 +190,44 @@ internal class ZaimanhuaParser(
 
     fun parsePages(body: String): List<ComicPage> {
         val response = decodeSourceJson<ZaimanhuaPagesResponse>(body)
-        when (response.errno) {
-            0 -> Unit
-            2 -> throw SourceException.NotFound()
-            else -> throw SourceException.Parse(
-                IllegalStateException("Zaimanhua pages errno=${response.errno}: ${response.errmsg.orEmpty()}"),
-            )
-        }
-        val data = response.data?.data ?: return emptyList()
+        requireSuccess(response.errno, response.errmsg, "pages")
+        val data = response.data?.data ?: throw SourceException.Parse(
+            IllegalStateException("Missing Zaimanhua pages data"),
+        )
         val hd = data.page_url_hd.filter { it.isNotBlank() }
         val sd = data.page_url.filter { it.isNotBlank() }
         val urls = hd.ifEmpty { sd }
-        return urls.distinct()
+        return urls.asSequence()
+            .mapNotNull { normalizeUrl(it) }
+            .distinct()
             .mapIndexed { index, url -> ComicPage(index = index, imageUrl = url) }
+            .toList()
+    }
+
+    private fun requireSuccess(errno: Int, errmsg: String?, resource: String) {
+        when (errno) {
+            0 -> Unit
+            2 -> throw SourceException.NotFound()
+            429 -> throw SourceException.RateLimited()
+            else -> throw SourceException.Parse(
+                IllegalStateException("Zaimanhua $resource errno=$errno: ${errmsg.orEmpty()}"),
+            )
+        }
+    }
+
+    private fun normalizeUrl(raw: String?, base: String = SITE_BASE): String? {
+        val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val lower = value.lowercase()
+        if (lower.startsWith("data:") || lower.startsWith("blob:") || lower.startsWith("javascript:")) {
+            return null
+        }
+        return when {
+            value.startsWith("//") -> "https:$value"
+            value.startsWith("/") -> "$base$value"
+            lower.startsWith("http://") || lower.startsWith("https://") -> value
+            value.startsWith("#") -> null
+            else -> "$base/$value"
+        }
     }
 
     private fun toManga(item: ZaimanhuaListItem): Comic? {
@@ -215,7 +239,7 @@ internal class ZaimanhuaParser(
             sourceId = sourceId,
             id = id.toString(),
             title = title.trim(),
-            coverUrl = item.cover?.takeIf { it.isNotBlank() },
+            coverUrl = normalizeUrl(item.cover),
             author = item.authors?.trim()?.takeIf { it.isNotEmpty() },
             status = when {
                 item.status?.contains("完结") == true -> PublicationStatus.COMPLETED
@@ -241,5 +265,9 @@ internal class ZaimanhuaParser(
             ?.groupValues?.get(1)
             ?: Regex("""^\s*(\d+(?:\.\d+)?)\s*[话話]?""").find(title)
                 ?.groupValues?.get(1)
+    }
+
+    private companion object {
+        const val SITE_BASE = "https://www.zaimanhua.com"
     }
 }

@@ -13,6 +13,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.baimiao.desktop.AppContainer
 import com.baimiao.desktop.core.AppInfo
@@ -113,22 +116,20 @@ internal fun UpdateCheckSection(
                     )
                 }
                 is UpdateCheckResult.UpdateAvailable -> {
-                    val message = UpdateStrings.updateAvailableDetail(result.currentVersion, result.latestVersion)
+                    // Never launch a browser unprompted: surface the release page as an explicit
+                    // notice action so the user decides whether to open it.
                     notice = UpdateNotice(
-                        message = message,
+                        message = UpdateStrings.updateAvailableDetail(result.currentVersion, result.latestVersion),
                         actionText = UpdateStrings.downloadNew,
                         actionUrl = result.releaseUrl,
                     )
-                    if (!ExternalLinks.open(result.releaseUrl)) {
-                        latestOnMessage.value(UpdateStrings.browserFailedPrefix + result.releaseUrl)
-                    }
                 }
                 is UpdateCheckResult.Failed -> {
+                    // The inline notice already reports the failure; avoid a duplicate snackbar.
                     val message = UpdateStrings.checkFailed(
                         result.message.takeIf { it.isNotBlank() } ?: UpdateStrings.unknownFailure,
                     )
                     notice = UpdateNotice(message = message, error = true)
-                    latestOnMessage.value(message)
                 }
             }
             checking = false
@@ -142,7 +143,7 @@ internal fun UpdateCheckSection(
         if (lastUpdateCheck > 0L) {
             Spacer(Modifier.height(2.dp))
             Text(
-                text = UpdateStrings.lastChecked(Formatters.dateTime(lastUpdateCheck)),
+                text = UpdateStrings.lastChecked(Formatters.dateTimeCn(lastUpdateCheck)),
                 style = BaimiaoType.labelSmall,
                 color = colors.inkFaint,
             )
@@ -175,6 +176,7 @@ internal fun UpdateCheckSection(
                 tone = if (currentNotice.error) NoticeTone.ERROR else NoticeTone.INFO,
                 actionText = currentNotice.actionText,
                 onAction = currentNotice.actionUrl?.let { url -> { openUrl(url) } },
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
     }

@@ -12,6 +12,7 @@ import com.baimiao.desktop.preview.jm.JmDomainManager
 import com.baimiao.desktop.preview.jm.JmImageDownloader
 import com.baimiao.desktop.preview.jm.JmcomicSource
 import com.baimiao.desktop.preview.sources.CopyMangaSource
+import com.baimiao.desktop.preview.sources.FileEndpointPreferenceStore
 import com.baimiao.desktop.preview.sources.ManhuasheSource
 import com.baimiao.desktop.preview.sources.PreviewImageHeaders
 import com.baimiao.desktop.preview.sources.ZaimanhuaSource
@@ -93,10 +94,13 @@ class DesktopPreviewSourceProvider : PreviewSourceProvider {
                 }
             }
             .build()
+        val endpointStore = FileEndpointPreferenceStore(
+            dependencies.paths.root.resolve("preview-source-endpoints.json"),
+        )
         cachedSources = listOf(
-            ManhuasheSource(dependencies.httpClient),
-            ZaimanhuaSource(dependencies.httpClient),
-            CopyMangaSource(dependencies.httpClient),
+            ManhuasheSource(dependencies.httpClient, endpointStore = endpointStore),
+            ZaimanhuaSource(dependencies.httpClient, endpointStore = endpointStore),
+            CopyMangaSource(dependencies.httpClient, endpointStore = endpointStore),
             JmcomicSource(api = jmApi, domains = domains),
             DemoSource(clock),
         )

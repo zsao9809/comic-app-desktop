@@ -155,21 +155,21 @@ data class ReaderPalette(
 }
 
 object BaimiaoType {
-    val displayLarge = TextStyle(fontFamily = BaimiaoSerif, fontWeight = FontWeight.Normal, fontSize = 42.sp, lineHeight = 52.sp, letterSpacing = (-0.6).sp)
-    val displayMedium = TextStyle(fontFamily = BaimiaoSerif, fontWeight = FontWeight.Normal, fontSize = 34.sp, lineHeight = 43.sp, letterSpacing = (-0.4).sp)
-    val displaySmall = TextStyle(fontFamily = BaimiaoSerif, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 37.sp, letterSpacing = (-0.2).sp)
-    val headlineLarge = TextStyle(fontFamily = BaimiaoSerif, fontWeight = FontWeight.Normal, fontSize = 25.sp, lineHeight = 34.sp)
-    val headlineMedium = TextStyle(fontFamily = BaimiaoSerif, fontWeight = FontWeight.Normal, fontSize = 22.sp, lineHeight = 30.sp)
-    val headlineSmall = TextStyle(fontFamily = BaimiaoSerif, fontWeight = FontWeight.Normal, fontSize = 20.sp, lineHeight = 28.sp)
-    val titleLarge = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 25.sp)
-    val titleMedium = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 23.sp)
-    val titleSmall = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp)
-    val bodyLarge = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 24.sp)
-    val bodyMedium = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 22.sp)
-    val bodySmall = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 20.sp)
-    val labelLarge = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp)
-    val labelMedium = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp)
-    val labelSmall = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 17.sp, letterSpacing = 0.2.sp)
+    val displayLarge = TextStyle(fontFamily = BaimiaoSerif, fontWeight = FontWeight.Normal, fontSize = 42.sp, lineHeight = 52.sp, letterSpacing = (-0.6).sp).crisp()
+    val displayMedium = TextStyle(fontFamily = BaimiaoSerif, fontWeight = FontWeight.Normal, fontSize = 34.sp, lineHeight = 43.sp, letterSpacing = (-0.4).sp).crisp()
+    val displaySmall = TextStyle(fontFamily = BaimiaoSerif, fontWeight = FontWeight.Normal, fontSize = 28.sp, lineHeight = 37.sp, letterSpacing = (-0.2).sp).crisp()
+    val headlineLarge = TextStyle(fontFamily = BaimiaoSerif, fontWeight = FontWeight.Normal, fontSize = 25.sp, lineHeight = 34.sp).crisp()
+    val headlineMedium = TextStyle(fontFamily = BaimiaoSerif, fontWeight = FontWeight.Normal, fontSize = 22.sp, lineHeight = 30.sp).crisp()
+    val headlineSmall = TextStyle(fontFamily = BaimiaoSerif, fontWeight = FontWeight.Normal, fontSize = 20.sp, lineHeight = 28.sp).crisp()
+    val titleLarge = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, lineHeight = 25.sp).crisp()
+    val titleMedium = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 23.sp).crisp()
+    val titleSmall = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp).crisp()
+    val bodyLarge = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 24.sp).crisp()
+    val bodyMedium = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 22.sp).crisp()
+    val bodySmall = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 20.sp).crisp()
+    val labelLarge = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp).crisp()
+    val labelMedium = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp).crisp()
+    val labelSmall = TextStyle(fontFamily = BaimiaoSans, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 17.sp, letterSpacing = 0.2.sp).crisp()
 }
 
 private val BaimiaoShapes = Shapes(

@@ -106,6 +106,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -192,6 +193,10 @@ private class ReaderScrollTurnState {
         accumulated = 0f
         turn = PageTurn.NONE
     }
+}
+
+private class ReaderChromeMouseMoveState {
+    var lastTouchAtMs: Long? = null
 }
 
 private enum class ReaderPanel { CATALOG, SETTINGS }
@@ -399,6 +404,7 @@ private fun ReaderContent(
     // the visible key anchored, so a stale entries capture would report the wrong page.
     val latestEntries by rememberUpdatedState(entries)
     val scrollTurnState = remember { ReaderScrollTurnState() }
+    val chromeMouseMoveState = remember { ReaderChromeMouseMoveState() }
 
     val readerFocus = remember { FocusRequester() }
     val panelFocus = remember { FocusRequester() }
@@ -731,6 +737,14 @@ private fun ReaderContent(
 
     LaunchedEffect(Unit) { runCatching { readerFocus.requestFocus() } }
 
+    // If auto-hide removes a focused chrome button, return focus to the reader so keyboard
+    // shortcuts (Space/arrows/H/Esc) keep working while the bars are hidden.
+    LaunchedEffect(chromeVisible, panel) {
+        if (!chromeVisible && panel == null) {
+            runCatching { readerFocus.requestFocus() }
+        }
+    }
+
     fun clearSeekForExternalScroll() {
         if (activeSeekTarget != null || seekJob != null) {
             seekGen.begin()
@@ -741,20 +755,24 @@ private fun ReaderContent(
         }
     }
 
-    fun handleTap(position: Offset) {
-        touch()
+    fun handleTap(position: Offset, chromeBefore: Boolean) {
         if (panel != null) return
-        if (isZoomed) {
-            chromeVisible = !chromeVisible
-            return
+        val resolution = resolveReaderTap(
+            chromeVisibleBefore = chromeBefore,
+            zone = tapZoneFor(position.x, containerSize.width.toFloat()),
+            mode = mode,
+            direction = direction,
+            zoomed = isZoomed,
+        )
+        if (resolution.chromeVisible) {
+            touch()
+        } else {
+            chromeVisible = false
         }
-        val width = containerSize.width.toFloat()
-        if (width <= 0f) return
-        val action = tapAction(tapZoneFor(position.x, width), mode, direction, isZoomed)
-        when (action) {
-            ReaderTapAction.TOGGLE_CHROME -> chromeVisible = !chromeVisible
-            ReaderTapAction.NEXT_PAGE -> nextPageFromUi()
-            ReaderTapAction.PREVIOUS_PAGE -> prevPageFromUi()
+        when (resolution.pageTurn) {
+            PageTurn.NEXT -> nextPageFromUi()
+            PageTurn.PREVIOUS -> prevPageFromUi()
+            PageTurn.NONE -> Unit
         }
     }
 
@@ -772,7 +790,9 @@ private fun ReaderContent(
         animateZoom(target)
     }
 
-    val tapHandler by rememberUpdatedState<(Offset) -> Unit> { handleTap(it) }
+    val tapHandler by rememberUpdatedState<(Offset, Boolean) -> Unit> { position, chromeBefore ->
+        handleTap(position, chromeBefore)
+    }
     val doubleTapHandler by rememberUpdatedState<(Offset) -> Unit> { handleDoubleTap(it) }
 
     val dragModifier = if (isZoomed) {
@@ -914,6 +934,24 @@ private fun ReaderContent(
         modifier = modifier
             .fillMaxSize()
             .background(palette.canvas)
+            .onPointerEvent(PointerEventType.Move, pass = PointerEventPass.Initial) { event ->
+                if (panel != null || controller.chapterLoading) return@onPointerEvent
+                val realMouseMove = event.changes.any { change ->
+                    change.type == PointerType.Mouse && change.positionChanged()
+                }
+                val now = System.nanoTime() / 1_000_000L
+                if (
+                    shouldTouchChromeForMouseMove(
+                        chromeVisible = chromeVisible,
+                        lastMouseTouchAtMs = chromeMouseMoveState.lastTouchAtMs,
+                        nowMs = now,
+                        isRealMouseMove = realMouseMove,
+                    )
+                ) {
+                    chromeMouseMoveState.lastTouchAtMs = now
+                    touch()
+                }
+            }
             .focusRequester(readerFocus)
             .focusable()
             .onPreviewKeyEvent { event ->
@@ -1009,6 +1047,10 @@ private fun ReaderContent(
                             panel = if (panel == ReaderPanel.CATALOG) null else ReaderPanel.CATALOG
                             true
                         }
+                        Key.H -> {
+                            if (chromeVisible) chromeVisible = false else touch()
+                            true
+                        }
                         Key.T -> {
                             touch()
                             panel = if (panel == ReaderPanel.CATALOG) null else ReaderPanel.CATALOG
@@ -1045,10 +1087,15 @@ private fun ReaderContent(
                 .then(dragModifier)
                 .then(swipeModifier)
                 .pointerInput(mode, direction, chapter.id, isZoomed, panel, containerSize) {
+                    var chromeAtPress = chromeVisible
                     detectTapGestures(
-                        onPress = { cancelZoomAnimation() },
+                        onPress = {
+                            chromeAtPress = chromeVisible
+                            cancelZoomAnimation()
+                            if (!chromeAtPress && panel == null) touch()
+                        },
                         onDoubleTap = { position -> doubleTapHandler(position) },
-                        onTap = { position -> tapHandler(position) },
+                        onTap = { position -> tapHandler(position, chromeAtPress) },
                     )
                 }
                 .then(pinchModifier)
@@ -1197,6 +1244,7 @@ private fun ReaderContent(
                 offline = controller.offlineData || controller.isLocalChapter,
                 isFullscreen = isFullscreen,
                 palette = palette,
+                onInteraction = { touch() },
                 onBack = { controller.leave(onBack) },
                 onCatalog = {
                     touch()
@@ -1565,11 +1613,13 @@ private fun ReaderTopBar(
     offline: Boolean,
     isFullscreen: Boolean,
     palette: ReaderPalette,
+    onInteraction: () -> Unit,
     onBack: () -> Unit,
     onCatalog: () -> Unit,
     onSettings: () -> Unit,
     onFullscreen: () -> Unit,
 ) {
+    val latestOnInteraction by rememberUpdatedState(onInteraction)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1580,6 +1630,10 @@ private fun ReaderTopBar(
                     1f to Color.Transparent,
                 ),
             )
+            // Consume bar-surface clicks without stealing focus or merging child semantics.
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = { latestOnInteraction() })
+            }
             .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 18.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1663,6 +1717,7 @@ private fun ReaderBottomBar(
     onDragValue: (Float) -> Unit,
     onScrubEnd: () -> Unit,
 ) {
+    val latestOnInteraction by rememberUpdatedState(onInteraction)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1673,6 +1728,10 @@ private fun ReaderBottomBar(
                     1f to palette.canvas.copy(alpha = 0.98f),
                 ),
             )
+            // Consume bar-surface clicks without stealing focus or merging child semantics.
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = { latestOnInteraction() })
+            }
             .padding(start = 18.dp, end = 18.dp, top = 36.dp, bottom = 10.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -9,8 +9,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -73,6 +75,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -98,6 +102,7 @@ import com.baimiao.desktop.ui.components.BaimiaoButton
 import com.baimiao.desktop.ui.components.BaimiaoChoiceChip
 import com.baimiao.desktop.ui.components.BaimiaoConfirmDialog
 import com.baimiao.desktop.ui.components.BaimiaoIconButton
+import com.baimiao.desktop.ui.components.BaimiaoScrollableLazyGrid
 import com.baimiao.desktop.ui.components.BaimiaoTextButton
 import com.baimiao.desktop.ui.components.EmptyState
 import com.baimiao.desktop.ui.components.ErrorState
@@ -410,11 +415,12 @@ fun DiscoverScreen(
                                 )
                             }
                             else -> {
-                                LazyVerticalGrid(
+                                BaimiaoScrollableLazyGrid(
                                     columns = DesktopGridColumns,
                                     state = gridState,
-                                    modifier = Modifier.fillMaxSize().testTag("discover_grid"),
-                                    contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentModifier = Modifier.testTag("discover_grid"),
+                                    contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp, end = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(DesktopGridGap),
                                     verticalArrangement = Arrangement.spacedBy(DesktopGridRowGap),
                                 ) {
@@ -666,22 +672,32 @@ private fun FilterButton(
     val colors = BaimiaoTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(4.dp)
     val active = count > 0
     Row(
         modifier = modifier
             .heightIn(min = 42.dp)
             .clip(shape)
-            .background(if (active) colors.indigoSoft else colors.paperRaised)
+            .background(
+                when {
+                    active -> colors.indigoSoft
+                    hovered -> colors.hoverSurface
+                    else -> colors.paperRaised
+                },
+            )
             .border(
                 width = if (focused) 2.dp else if (active) 1.2.dp else 0.8.dp,
                 color = when {
                     focused -> colors.seal
                     active -> colors.indigo
+                    hovered -> colors.hoverBorder
                     else -> colors.rule
                 },
                 shape = shape,
             )
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -889,7 +905,7 @@ private fun SkeletonGrid(modifier: Modifier = Modifier) {
     LazyVerticalGrid(
         columns = DesktopGridColumns,
         modifier = modifier.semantics { contentDescription = DiscoverStrings.SKELETON_LOADING },
-        contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 32.dp, end = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(DesktopGridGap),
         verticalArrangement = Arrangement.spacedBy(DesktopGridRowGap),
         userScrollEnabled = false,
