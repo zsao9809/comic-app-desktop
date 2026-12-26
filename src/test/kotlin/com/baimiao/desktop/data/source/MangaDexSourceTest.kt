@@ -409,15 +409,14 @@ class MangaDexSourceTest {
         val oversized = assertSourceError(SourceException.Parse::class.java) {
             oversizedClient.awaitSourceText(request)
         }
-        val oversizedCause = oversized.cause
+        // Coroutine stack-trace recovery may wrap the original Parse(cause) in a recovered
+        // copy, so walk the full cause chain instead of requiring a direct IOException cause.
         val causeChain = generateSequence(oversized as Throwable?) { it.cause }
+            .toList()
             .joinToString(" <- ") { "${it::class.qualifiedName}: ${it.message}" }
-        val stackHint = generateSequence(oversized as Throwable?) { it.cause }
-            .flatMap { it.stackTrace.take(5).asSequence() }
-            .joinToString(" | ") { it.toString() }
         assertTrue(
-            "Expected oversize cause containing 'exceeds', chain=$causeChain bytesRead=${limitedSource.bytesRead} stack=$stackHint",
-            oversizedCause?.message.orEmpty().contains("exceeds"),
+            "Expected oversize cause containing 'exceeds', chain=$causeChain bytesRead=${limitedSource.bytesRead}",
+            generateSequence(oversized as Throwable?) { it.cause }.any { it.message.orEmpty().contains("exceeds") },
         )
         assertTrue("Read ${limitedSource.bytesRead}", limitedSource.bytesRead <= 16L * 1024L * 1024L + 8192L)
 
