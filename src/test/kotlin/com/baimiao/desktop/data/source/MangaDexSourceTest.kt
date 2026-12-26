@@ -410,8 +410,10 @@ class MangaDexSourceTest {
             oversizedClient.awaitSourceText(request)
         }
         val oversizedCause = oversized.cause
+        val causeChain = generateSequence(oversized as Throwable?) { it.cause }
+            .joinToString(" <- ") { "${it::class.qualifiedName}: ${it.message}" }
         assertTrue(
-            "Expected oversize cause containing 'exceeds', got ${oversizedCause?.let { "${it::class.qualifiedName}: ${it.message}" }}",
+            "Expected oversize cause containing 'exceeds', chain=$causeChain bytesRead=${limitedSource.bytesRead}",
             oversizedCause?.message.orEmpty().contains("exceeds"),
         )
         assertTrue("Read ${limitedSource.bytesRead}", limitedSource.bytesRead <= 16L * 1024L * 1024L + 8192L)
